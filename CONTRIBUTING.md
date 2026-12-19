@@ -1,0 +1,48 @@
+# Contributing
+
+For a focused first change, add a synthetic edge case to the RLE, text or conflict tests. Keep the binary codec independent of SwiftUI and the filesystem.
+
+## Local checks
+
+```sh
+swift test -c release
+./scripts/build-app.sh
+xcrun swift-format format --in-place --recursive Package.swift Sources Tests scripts
+git diff --check
+```
+
+The app and package require Swift 6 and macOS 14 or newer. The default suite skips the private-device integration check and the optional Vision check. To exercise optical character recognition on generated printed text, run the following on a Mac with Apple Vision available.
+
+```sh
+INKRELAY_VISION=1 swift test -c release --filter testLocalVisionRecognition
+```
+
+A passing Vision smoke test does not establish handwriting accuracy. Check a handwritten sample separately. For UI changes, create the synthetic window preview with `INKRELAY_PREVIEW="$PWD/docs/editor.png" swift test -c release --filter testPreview`. Review the image before committing it.
+
+## Independent format check
+
+Use a separate checkout of [Supernote Editor](https://github.com/troussos/supernote-editor) and Python 3.12. This is the same backend and revision used in CI.
+
+```sh
+mkdir -p .build
+git clone https://github.com/troussos/supernote-editor.git .build/supernote-editor
+git -C .build/supernote-editor checkout --detach 56fbfaf0b04f0fb84dbb117f311fc1eeea034762
+python3.12 -m venv .build/verifier
+source .build/verifier/bin/activate
+python3 -m pip install numpy==2.2.6
+SNFORMAT_ROOT="$PWD/.build/supernote-editor" ./scripts/verify-interop.sh
+```
+
+The script writes a synthetic notebook in a temporary directory, checks it with `python3 -m snformat verify` and cleans up. It does not send files to a server.
+
+## Device checks
+
+Use a new, disposable notebook with two or more portrait pages. Put an existing, reasonably wide single-line box on page two. The optional local test needs its zero-based path record index. Run it only on a copy outside the repository.
+
+```sh
+INKRELAY_SAMPLE="/path/to/duplicate.note" INKRELAY_BOX=0 swift test -c release --filter testLocalNotebook
+```
+
+For a format change, include the expected visible result, which metadata changed, a regression test and any device checks performed. Verify both the page image and the text in edit mode. Check an untouched page and stroke erasing. Keep experimental writers export-only until device results are reproducible.
+
+Do not commit personal notebooks, OCR transcripts, local paths or screenshots of private data. Describe file issues with synthetic inputs and the format version. Contributions are licensed under Apache 2.0.
