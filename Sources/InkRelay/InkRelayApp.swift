@@ -25,6 +25,11 @@ struct InkRelayApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("Open Notebook…") { delegate.workspace.choose() }.keyboardShortcut("o")
             }
+            CommandGroup(after: .newItem) {
+                Divider()
+                Button("Choose Supernote Folder…") { delegate.workspace.chooseNoteFolder() }
+                Button("Forget Supernote Folder") { delegate.workspace.forgetNoteFolder() }
+            }
             CommandGroup(replacing: .saveItem) {
                 Button("Save") { delegate.workspace.save() }.keyboardShortcut("s")
                 Button("Export Copy…") { delegate.workspace.export() }.keyboardShortcut(

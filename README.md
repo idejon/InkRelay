@@ -29,7 +29,13 @@ The script generates the icon and signs the local build ad hoc. There is no Deve
 
 ## Try a round trip
 
-**Open Notebook** and **Export Copy** start in the current user's Supernote Partner folder when available. InkRelay looks under `~/Library/Containers/com.ratta.supernote/Data/Library/Application Support/com.ratta.supernote/<account>/Supernote/Note`. If several accounts exist, open a notebook from the desired account to select it for the session. When the folder is inaccessible or ambiguous, the macOS file picker keeps its usual location. **Save** always updates the open file.
+On the first **Open Notebook** or **Export Copy**, InkRelay explains why it needs access before looking inside Supernote Partner’s protected container.
+
+- **Use Note Folder** lets InkRelay locate the current user’s folder under `~/Library/Containers/com.ratta.supernote/Data/Library/Application Support/com.ratta.supernote/<account>/Supernote/Note`. macOS may show its own permission dialog. If automatic discovery fails or multiple accounts match, choose the **Note** folder inside **Supernote**. You can drag it from Finder into the picker.
+- **Individual Files Only** skips automatic discovery. **Cancel** dismisses the request without saving a new preference.
+- **File → Choose Supernote Folder…** remembers a specific folder on this Mac. **File → Forget Supernote Folder** clears the remembered location and switches to individual files. macOS controls access separately and may ask again, especially after an app update.
+
+**Save** still updates only the open file. Selecting a folder does not change any notebooks.
 
 1. Duplicate a disposable notebook on the Manta. Put a short text box on the main layer away from handwriting. Close it and let sync finish.
 2. Open the downloaded duplicate in InkRelay. Click the outlined box, change the line in the inspector and choose **Apply Text**. Check the page before saving.
