@@ -1,0 +1,12 @@
+.build/
+.swiftpm/
+.DS_Store
+DerivedData/
+xcuserdata/
+.env*
+*.note
+*.note.*
+*.bak
+*.app/
+*.zip
+*.xcresult/

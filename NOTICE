@@ -1,0 +1,20 @@
+InkRelay
+Copyright 2026 Jon Ide
+
+InkRelay uses a new Swift implementation of the Supernote format. Its
+block layout, palette and run-length handling draw on documentation from
+the projects below. The optional interoperability check uses snformat
+from Supernote Editor as an independent reader. Neither the Python
+packages nor their test notebooks are bundled with the app.
+
+Supernote Editor
+Copyright 2026 troussos
+https://github.com/troussos/supernote-editor
+Licensed under the Apache License, Version 2.0.
+
+Format knowledge also derives from jya-dev/supernote-tool
+Copyright (c) jya
+https://github.com/jya-dev/supernote-tool
+Licensed under the Apache License, Version 2.0.
+
+This project is independent of Ratta and Supernote.
