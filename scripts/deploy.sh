@@ -30,11 +30,14 @@ refresh_registration() {
         fi
     done < <(git config --local --get-all inkrelay.previousDirectory || true)
 
-    if ! "$registrar" -f "$app"; then
+    local registered=true
+    "$registrar" -f "$app" || registered=false
+    # Spotlight can still accept an import when Launch Services is unavailable.
+    mdimport "$app" || echo "Spotlight could not index $app yet." >&2
+    if [[ "$registered" != true ]]; then
         echo "Registration unavailable. Run scripts/refresh-spotlight.command from Finder." >&2
         return 1
     fi
-    mdimport "$app" || echo "Spotlight could not index $app yet." >&2
     echo "Refreshed InkRelay registration."
 }
 
@@ -59,6 +62,7 @@ install_app() (
 
     # Stage on the destination volume so the final moves are local renames.
     stage=$(mktemp -d "$(dirname "$destination")/.inkrelay.XXXXXXXX")
+    # shellcheck disable=SC2329 # Invoked by the EXIT trap below.
     cleanup_install() {
         if [[ -d "$stage/previous" ]]; then
             if [[ -e "$destination" || -L "$destination" ]]; then

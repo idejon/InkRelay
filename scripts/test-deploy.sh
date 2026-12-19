@@ -24,7 +24,7 @@ mdimport() { echo "index $1" >> registrations; }
 git config --local --add inkrelay.previousDirectory retired
 git config --local --add inkrelay.previousDirectory unrelated
 ditto --norsrc --noextattr "$fixture" unrelated/InkRelay.app
-for iteration in 1 2; do
+for _ in 1 2; do
     ditto --norsrc --noextattr "$fixture" "$build"
     install_app "$build" "$target"
     refresh_registration "$target"
@@ -37,6 +37,14 @@ done
 [[ $(grep -Fxc -- "-u $PWD/retired/InkRelay.app" registrations) == 2 ]]
 ! grep -Fq 'unrelated' registrations || exit 1
 verify_app unrelated/InkRelay.app
+
+# Still request a Spotlight import if the login session is unavailable.
+if registrar=/usr/bin/false refresh_registration "$target"; then
+    echo "Unexpected registration success" >&2
+    exit 1
+fi
+[[ $(grep -Fxc -- "index $target" registrations) == 3 ]]
+verify_app "$target"
 
 # Simulate a failed final rename and verify that the old app is restored.
 ditto --norsrc --noextattr "$fixture" "$build"
