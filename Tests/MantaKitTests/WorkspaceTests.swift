@@ -69,11 +69,84 @@ final class WorkspaceTests: XCTestCase {
     }
 
     @MainActor
+    func testStartTypingWithoutAClick() async throws {
+        let editor = Workspace()
+        editor.newMeeting()
+        let session = try XCTUnwrap(editor.writing)
+        XCTAssertTrue(editor.safeToClose)
+        XCTAssertEqual(editor.page?.boxes.count, 0)
+        let host = NSHostingView(rootView: Editor(model: editor).frame(width: 1100, height: 760))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760), styleMask: [.borderless],
+            backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(220))
+        let responder = try XCTUnwrap(window.firstResponder as? MeetingView)
+        XCTAssertTrue(responder === session.view)
+        XCTAssertFalse(responder.drawsBackground)
+        XCTAssertFalse(try XCTUnwrap(responder.enclosingScrollView).drawsBackground)
+        responder.insertText("First line", replacementRange: responder.selectedRange())
+        responder.insertNewline(nil)
+        responder.insertText("Second line", replacementRange: responder.selectedRange())
+        XCTAssertEqual(editor.draft, "First line\nSecond line")
+        editor.addPage()
+        XCTAssertEqual(editor.number, 1)
+        XCTAssertTrue(try XCTUnwrap(editor.writing).content.string.isEmpty)
+        XCTAssertFalse(editor.hasDraft)
+        editor.navigate(0)
+        let resumed = try XCTUnwrap(editor.writing)
+        XCTAssertEqual(resumed.content.string, "First line\nSecond line")
+        XCTAssertEqual(resumed.view.selectedRange().location, resumed.content.length)
+        XCTAssertFalse(editor.hasDraft)
+        editor.switchTo(.ink)
+        XCTAssertNil(editor.writing)
+        editor.switchTo(.text)
+        XCTAssertNotNil(editor.writing)
+        XCTAssertEqual(editor.page?.boxes.count, 1)
+        window.contentView = nil
+    }
+
+    @MainActor
+    func testRuledPagePreservesInkAndPaperWhenEditing() async throws {
+        let original = try Fixture.make(ink: true, ruled: true)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".note")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try original.bytes.write(to: url)
+        let editor = Workspace()
+        editor.open(url, addToRecents: false)
+        let session = try XCTUnwrap(editor.writing)
+        XCTAssertGreaterThan(session.anchor.y, 219)
+        XCTAssertEqual(session.current.lineHeight, 26.5)
+        session.view.insertText("Agenda\nDecisions", replacementRange: session.view.selectedRange())
+        XCTAssertEqual(session.height, 2 * 106 + Int(2 * MeetingLayout.inset * MeetingLayout.density))
+        XCTAssertTrue(editor.finishWriting(), editor.message ?? "")
+        let note = try XCTUnwrap(editor.snapshot?.note)
+        let page = try note.page(0)
+        let box = try XCTUnwrap(page.boxes.first)
+        XCTAssertEqual(page.main[111 * Canvas.width + 111], Canvas.ink)
+        let paper = try note.image(0, hidingText: box.id)
+        let before = try original.image(0)
+        XCTAssertEqual(
+            try XCTUnwrap(paper.dataProvider?.data) as Data, try XCTUnwrap(before.dataProvider?.data) as Data)
+        let click = CGPoint(x: box.region.x + 5, y: box.region.y + 5)
+        editor.select(start: click, end: click)
+        let reopened = try XCTUnwrap(editor.writing)
+        XCTAssertEqual(TypeRun(reopened.content.attributes(at: 0, effectiveRange: nil)).lineHeight, 26.5)
+        XCTAssertEqual(reopened.height, box.region.height)
+        XCTAssertNotNil(editor.writingPaper)
+        editor.switchTo(.recognize)
+        XCTAssertNil(editor.writingPaper)
+        XCTAssertEqual(try Storage.read(url).bytes, original.bytes)
+    }
+
+    @MainActor
     func testPreview() async throws {
         let preview = Workspace()
-        preview.newMeeting()
-        let point = CGPoint(x: 134, y: 148)
-        preview.select(start: point, end: point)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".note")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Fixture.make(ink: false, ruled: true).bytes.write(to: url)
+        preview.open(url, addToRecents: false)
         let session = try XCTUnwrap(preview.writing)
         let notes = """
             Platform review
@@ -103,7 +176,8 @@ final class WorkspaceTests: XCTestCase {
             }
         }
         XCTAssertTrue(preview.finishWriting(), preview.message ?? "")
-        preview.select(start: point, end: point)
+        preview.navigate(1)
+        preview.navigate(0)
         let editing = try XCTUnwrap(preview.writing)
         let selection = (notes as NSString).range(of: "small group of reviewers")
         XCTAssertNotNil(preview.image)

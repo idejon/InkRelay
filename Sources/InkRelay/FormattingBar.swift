@@ -125,14 +125,9 @@ struct TypeControls: View {
             Divider()
             paragraphs
             Spacer(minLength: 3)
-            if let session {
-                if overflows {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help(
-                        "Text extends below this page")
-                }
-                Button("Cancel") { session.cancel?() }.buttonStyle(.plain)
-                Button("Done") { session.finish?() }.buttonStyle(.borderedProminent).help(
-                    "Finish editing  ⌘Return")
+            if overflows {
+                Label("Page full", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    .help("Move the last lines to a new page or reduce the text size.")
             }
         }
         .frame(height: 28).padding(.vertical, 8).padding(.horizontal, 16)

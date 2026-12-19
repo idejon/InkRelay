@@ -4,12 +4,14 @@ import MantaKit
 /// Only persist the supported typography. Never unarchive arbitrary AppKit
 /// objects, attachments or links from an external notebook.
 struct TypeRun: Codable, Equatable {
+    private static let ruleKey = NSAttributedString.Key("InkRelayRuleSpacing")
     let start, length: Int
     var family: String
     var size: Double
     var bold, italic, underline, strike: Bool
     var gray: CGFloat
     var alignment: Int
+    var lineHeight: CGFloat?
     static let families = ["Helvetica Neue", "Arial", "Avenir Next", "Georgia", "Menlo", "Times New Roman"]
 
     @MainActor
@@ -28,6 +30,7 @@ struct TypeRun: Codable, Equatable {
             (attributes[.strikethroughStyle] as? NSNumber)?.intValue != 0
             && attributes[.strikethroughStyle] != nil
         gray = (attributes[.foregroundColor] as? NSColor)?.usingColorSpace(.deviceGray)?.whiteComponent ?? 0
+        lineHeight = (attributes[Self.ruleKey] as? NSNumber).map { CGFloat($0.doubleValue) }
         alignment = (attributes[.paragraphStyle] as? NSParagraphStyle)?.alignment.rawValue ?? 0
     }
 
@@ -41,11 +44,23 @@ struct TypeRun: Codable, Equatable {
         let style = NSMutableParagraphStyle()
         style.alignment =
             [0, 1, 2].contains(alignment) ? NSTextAlignment(rawValue: alignment) ?? .left : .left
-        style.lineSpacing = 1.5
-        return [
+        if let lineHeight, (19...45).contains(lineHeight) {
+            // Keep normal headings and body text on the same rule grid.
+            // Larger type can occupy additional rows without clipping.
+            let rows = ceil(pt / lineHeight)
+            style.minimumLineHeight = lineHeight * rows
+            style.maximumLineHeight = lineHeight * rows
+        } else {
+            style.lineSpacing = 1.5
+        }
+        var result: [NSAttributedString.Key: Any] = [
             .font: font, .foregroundColor: NSColor(white: min(0.7, max(0, gray)), alpha: 1),
             .underlineStyle: underline ? 1 : 0, .strikethroughStyle: strike ? 1 : 0, .paragraphStyle: style,
         ]
+        if let lineHeight, (19...45).contains(lineHeight) {
+            result[Self.ruleKey] = NSNumber(value: Double(lineHeight))
+        }
+        return result
     }
 
     @MainActor static func body(size: Double = 14) -> TypeRun {
@@ -117,6 +132,13 @@ enum MeetingLayout {
     ) {
         let storage = NSTextStorage(attributedString: value)
         let layout = NSLayoutManager()
+        // Font leading would add a fraction of a point to every ruled row.
+        if value.length > 0,
+            let style = value.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle,
+            style.minimumLineHeight > 0
+        {
+            layout.usesFontLeading = false
+        }
         let container = NSTextContainer(size: NSSize(width: max(1, width - 2 * inset), height: 100_000))
         container.lineFragmentPadding = 0
         storage.addLayoutManager(layout)

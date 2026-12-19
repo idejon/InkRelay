@@ -17,7 +17,7 @@ enum Tool: String, CaseIterable {
     }
     var hint: String {
         switch self {
-        case .text: "Click anywhere on blank paper to type. Drag to set a width."
+        case .text: "Start typing or click to place the cursor."
         case .ink: "Drag around main-layer ink. Click a destination to move or copy."
         case .recognize: "Drag around handwriting to read it with Apple Vision."
         }
@@ -37,6 +37,8 @@ final class Workspace: ObservableObject {
     @Published private(set) var page: Page?
     @Published private(set) var number = 0
     @Published private(set) var image: CGImage?
+    @Published private(set) var writingPaper: CGImage?
+    private var guide: WritingGuide?
     @Published var tool: Tool = .text
     @Published var selection: Region?
     @Published var destination: Region?
@@ -125,7 +127,7 @@ final class Workspace: ObservableObject {
             redoStack = []
             tool = .text
             conflict = false
-            status = "New meeting • click to type"
+            status = "New meeting • ready to type"
             revision += 1
             show(0)
         } catch { message = error.localizedDescription }
@@ -142,7 +144,7 @@ final class Workspace: ObservableObject {
             revision += 1
             tool = .text
             show(extended.pageCount - 1)
-            status = "New page • click to type"
+            status = "New page • ready to type"
         } catch { message = error.localizedDescription }
     }
 
@@ -150,13 +152,16 @@ final class Workspace: ObservableObject {
         guard (0..<count).contains(index), index != number, leaveDraft() else { return }
         show(index)
     }
-    private func show(_ index: Int) {
+    private func show(_ index: Int, ready: Bool = true) {
         clear()
         number = index
         pageError = nil
+        guide = nil
         do {
             page = try snapshot?.note.page(index)
             image = try snapshot?.note.image(index)
+            if let page { guide = try? snapshot?.note.writingGuide(for: page) }
+            if ready { readyToType() }
         } catch {
             page = nil
             image = nil
@@ -170,6 +175,7 @@ final class Workspace: ObservableObject {
                 "Discard this text draft?", "Apply the line first to keep it in your notebook.", "Discard")
     }
     func clear() {
+        writingPaper = nil
         writing?.update = nil
         writing = nil
         formattingChanged = false
@@ -185,6 +191,27 @@ final class Workspace: ObservableObject {
         guard value != tool, leaveDraft() else { return }
         clear()
         tool = value
+        readyToType()
+    }
+
+    /// Opening a page only places the caret. It never writes an empty record.
+    private func readyToType(resuming previous: WritingSession? = nil) {
+        guard tool == .text, writing == nil, let page, !recognizedLine else { return }
+        if let previous,
+            let box = page.boxes.first(where: {
+                $0.region.x == previous.anchor.x && $0.region.y == previous.anchor.y
+                    && $0.text == previous.content.string
+            })
+        {
+            beginWriting(box.region, text: box.text, box: box)
+            let selection = previous.view.selectedRange()
+            if NSMaxRange(selection) <= box.text.utf16.count { writing?.view.setSelectedRange(selection) }
+        } else if page.boxes.count == 1, let box = page.boxes.first, page.styles(for: box.id) != nil {
+            // A page of typed meeting notes continues from the end of its text.
+            beginWriting(box.region, text: box.text, box: box)
+        } else if let start = guide?.start {
+            beginWriting(start, text: "")
+        }
     }
 
     func select(start: CGPoint, end: CGPoint) {
@@ -211,10 +238,19 @@ final class Workspace: ObservableObject {
                     return
                 }
                 let left = min(Canvas.width - 128, Int(rect.minX))
-                let top = min(Canvas.height - 100, Int(rect.minY))
+                let rawY = max(0, Int(rect.minY))
+                var top = min(Canvas.height - 100, guide?.row(at: rawY) ?? rawY)
                 let available = Canvas.width - left
                 let width =
                     click || rect.width < 64 ? max(128, available - 32) : min(available, Int(rect.width))
+                // Snapping must not move the caret into a previous paragraph.
+                if let page,
+                    page.boxes.contains(where: {
+                        $0.region.rect.intersects(CGRect(x: left, y: top, width: width, height: 84))
+                    })
+                {
+                    top = min(Canvas.height - 100, rawY)
+                }
                 let anchor = try Region(left, top, width, 84)
                 beginWriting(anchor, text: transcript)
                 return
@@ -321,32 +357,44 @@ final class Workspace: ObservableObject {
         redoStack.append(current)
         snapshot = last
         refresh()
+        readyToType()
     }
     func redo() {
         guard leaveDraft(), let next = redoStack.popLast(), let current = snapshot else { return }
         undoStack.append(current)
         snapshot = next
         refresh()
+        readyToType()
     }
     private func refresh() {
         revision += 1
         status = changed ? "Unsaved changes" : "Watching local file"
-        show(min(number, count - 1))
+        show(min(number, count - 1), ready: false)
     }
     private func beginWriting(_ area: Region, text: String, box: TextBox? = nil, point: CGPoint? = nil) {
+        if let box {
+            do { writingPaper = try snapshot?.note.image(number, hidingText: box.id) } catch {
+                message = error.localizedDescription
+                return
+            }
+        }
         selection = area
         boxID = box?.id
         draft = text
         let session = WritingSession(
             anchor: area, text: text, size: (box?.size ?? 56) / 4,
-            styles: box.flatMap { page?.styles(for: $0.id) }, position: point)
+            styles: box.flatMap { page?.styles(for: $0.id) }, position: point,
+            ruleSpacing: box == nil ? guide?.spacing : nil)
         writing = session
         session.update = { [weak self, weak session] string in
             guard let self, let session, self.writing === session else { return }
             self.draft = string
             self.formattingChanged = session.changed && session.styled
         }
-        session.finish = { [weak self] in _ = self?.finishWriting() }
+        session.finish = { [weak self, weak session] in
+            guard let self, let session, self.finishWriting() else { return }
+            self.readyToType(resuming: session)
+        }
         session.cancel = { [weak self] in self?.cancelWriting() }
     }
 
@@ -355,6 +403,7 @@ final class Workspace: ObservableObject {
             || confirm("Discard these edits?", "This leaves the rest of your page unchanged.", "Discard")
         {
             clear()
+            readyToType()
         }
     }
 
@@ -389,14 +438,16 @@ final class Workspace: ObservableObject {
     func applyText() { finishWriting() }
 
     func save() {
+        let previous = writing
+        defer { readyToType(resuming: previous) }
         guard finishWriting(), let snapshot else { return }
         if meeting {
-            export()
+            exportSnapshot()
             return
         }
         guard let source, let base, changed else { return }
         if snapshot.copyOnly || conflict {
-            export()
+            exportSnapshot()
             return
         }
         guard
@@ -419,7 +470,13 @@ final class Workspace: ObservableObject {
         }
     }
     func export() {
-        guard finishWriting(), let snapshot else { return }
+        let previous = writing
+        defer { readyToType(resuming: previous) }
+        guard finishWriting() else { return }
+        exportSnapshot()
+    }
+    private func exportSnapshot() {
+        guard let snapshot else { return }
         if snapshot.flattened
             && !confirm(
                 "Export a flattened copy?",

@@ -119,9 +119,9 @@ struct Editor: View {
                 model.conflict
                     ? "File changed on disk • export your edits or reload"
                     : model.writing != nil
-                        ? "Return continues a list  ·  Tab indents  ·  ⌘Return finishes"
+                        ? "Return continues a list  ·  Tab indents  ·  ⌘S saves"
                         : model.tool == .text && !model.changed && model.draft.isEmpty
-                            ? "Click to type  ·  Drag to set text width" : model.status
+                            ? "Click blank paper or add a page to type" : model.status
             )
             .lineLimit(1)
             if model.conflict, let url = model.source {

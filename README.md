@@ -7,7 +7,7 @@
 
 Edit a Supernote Manta notebook on a Mac, then pick up the pen again on the tablet.
 
-InkRelay reads native `.note` files. Click on a page to type meeting notes, format a heading or turn selected paragraphs into a list. InkRelay updates both the text record and the pixels the tablet displays. The SwiftUI app runs locally. Supernote Partner handles file transport if you use a synced folder.
+InkRelay reads native `.note` files. Start typing on the page, format a heading or turn selected paragraphs into a list. InkRelay updates both the text record and the pixels the tablet displays. The SwiftUI app runs locally. Supernote Partner handles file transport if you use a synced folder.
 
 **Developer preview.** Start with a duplicate of a standard Manta notebook. This build targets N5 portrait pages in file format `20260016`. Unknown formats are rejected. Always keep a backup outside the sync folder.
 
@@ -37,12 +37,12 @@ For packaging without installation, use `./scripts/build-app.sh`. Avoid launchin
 
 ## Take meeting notes
 
-1. Choose **New Meeting** (⌘N), or open a duplicate notebook and choose **Text**.
-2. Click blank paper to start typing. Drag across blank paper to set the width of a block. Text wraps as you type. Click an existing block to place the cursor and drag across words to select them.
+1. Choose **New Meeting** (⌘N) and start typing. On a notebook page, **Text** places the cursor below existing ink when space permits or resumes typing at the end of a page with one InkRelay text block.
+2. Click to move the cursor, or drag across text to select it. Text wraps automatically. On regularly ruled templates, new text follows the line spacing. You can also drag across blank paper to set a narrower width.
 3. Use the toolbar to style a selection or change what you type next. It includes headings, font, size, grayscale ink, bold (⌘B), italic (⌘I), underline (⌘U), strikethrough and alignment.
 4. Choose bullets, numbers or a checklist. **Return** continues the list. Press **Return** on an empty item to end it. Use **Tab** and **Shift-Tab** to indent and outdent. Use the checkmark button to toggle a task.
-5. Click **Done** (⌘Return) to apply the block. Click elsewhere to start another. To remove an InkRelay block, delete all its text and click **Done**. **Add Page** (⇧⌘N) adds a blank page. Text does not flow across pages automatically.
-6. Press **⌘S** to save. You can update a meeting created and last written by InkRelay, with a local backup. Adding pages or formatted blocks to an imported notebook requires **Save Copy**. **Done** alone does not write to disk.
+5. Click elsewhere, switch pages or press ⌘Return to apply the current edit. Delete all the text in an InkRelay text block to remove it. **Add Page** (⇧⌘N) opens a blank page ready for typing. Text does not flow across pages automatically.
+6. Press **⌘S** to apply your edits and save. You can update a meeting created and last written by InkRelay, with a local backup. Adding pages or formatted blocks to an imported notebook requires **Save Copy**.
 
 **Device testing** covers single-line replacement in an existing box. New notebooks, multiline boxes and added pages still need Manta testing. A tablet rewrite may discard Mac formatting or change wrapping. Keep a separate Mac copy of important work.
 
@@ -57,7 +57,7 @@ On the first open or save dialog, InkRelay explains why it needs access before l
 Selecting a folder does not change any notebooks.
 
 1. Duplicate a disposable notebook on the Manta. Put a short text box on the main layer away from handwriting. Close it and let sync finish.
-2. Open the downloaded duplicate in InkRelay. Click the text, change the line without formatting it and choose **Done**. Check the page before saving.
+2. Open the downloaded duplicate in InkRelay. Click the text, change the line without formatting it and press ⌘Return. Check the page before saving.
 3. **Save** backs up the original and replaces the local file. **Export Copy** creates a separate notebook with a fresh active file ID. Export keeps the original open.
 4. Wait for Partner to finish transferring the file. On the Manta, check the visible line and tap into the box. Type a few more words. Close the notebook and sync again.
 5. When the local file changes, InkRelay reloads a clean document. If you have a draft or applied edits, you can export them or reload the external version.

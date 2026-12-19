@@ -13,7 +13,7 @@ enum Fixture {
         )
         var pixels = [UInt8](repeating: Canvas.clear, count: Canvas.count)
         if ruled {
-            for y in stride(from: 360, to: 2460, by: 160) {
+            for y in stride(from: 135, to: 2460, by: 106) {
                 for x in 90..<1830 {
                     pixels[y * Canvas.width + x] = 200
                     pixels[(y + 1) * Canvas.width + x] = 200

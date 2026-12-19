@@ -26,6 +26,8 @@ An export adds a fresh active header and footer. **Old blocks remain in the file
 
 ## Meeting notes
 
+[WritingGuide](../Sources/MantaKit/WritingGuide.swift) checks the paper layer for regularly spaced horizontal lines and finds a starting position below existing content. Opening a page places the insertion point without creating a file record. While editing, the preview hides the selected text raster and draws live text over the original paper. The stored page is unchanged until the edit is applied.
+
 The editor and renderer use TextKit at the same logical width. One point maps to four device pixels before zoom. [WritingSession](../Sources/InkRelay/WritingSession.swift) manages selection, typing and list commands. [Typography](../Sources/InkRelay/Typography.swift) measures the block and produces a grayscale raster. A block that exceeds the page or would cover another main-layer object stays in the editor for correction.
 
 [MeetingText](../Sources/MantaKit/MeetingText.swift) writes the string, including literal list markers, to a rectangular text record. The native record has one nominal font size. A separate, unreferenced block just before the path table stores bounded JSON style runs indexed by record and UTF-16 range. The reader checks coverage and restricts fonts, sizes and tones. Missing or invalid style data falls back to plain text. A device rewrite can drop this block. Removing an InkRelay block retires its reserved rectangle and clears its pixels without renumbering other paths.

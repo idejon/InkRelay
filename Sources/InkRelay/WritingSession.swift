@@ -46,16 +46,21 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
     var overflows: Bool { height > Canvas.height - anchor.y }
     var displayedHeight: Int { min(Canvas.height - anchor.y, max(height, anchor.height)) }
 
-    init(anchor: Region, text: String, size: Double = 14, styles: Data? = nil, position: CGPoint? = nil) {
+    init(
+        anchor: Region, text: String, size: Double = 14, styles: Data? = nil, position: CGPoint? = nil,
+        ruleSpacing: Int? = nil
+    ) {
         self.anchor = anchor
         self.position = position
         styleData = styles
         original = TypeRun.restore(text, size: size, style: styles)
-        let defaults = TypeRun.body(size: size)
+        var defaults = TypeRun.body(size: size)
+        defaults.lineHeight = ruleSpacing.map { CGFloat($0) / MeetingLayout.density }
         current = defaults
         let width = CGFloat(anchor.width) / MeetingLayout.density
         height = MeetingLayout.height(original, width: anchor.width)
         let layout = MeetingLayout.layout(original, width: width)
+        if ruleSpacing != nil { layout.1.usesFontLeading = false }
         storage = layout.0
         view = MeetingView(
             frame: NSRect(x: 0, y: 0, width: width, height: CGFloat(anchor.height) / 4),
@@ -220,6 +225,13 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
 private final class TypingHost: NSView {
     let scroll = NSScrollView()
     var scale: CGFloat = 1
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            (self?.scroll.documentView as? MeetingView)?.session?.focus()
+        }
+    }
     override var isFlipped: Bool { true }
     override func layout() {
         super.layout()
@@ -234,6 +246,7 @@ struct InlineWriter: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let host = TypingHost()
         host.scroll.drawsBackground = false
+        host.scroll.contentView.drawsBackground = false
         host.scroll.borderType = .noBorder
         host.scroll.hasHorizontalScroller = false
         host.scroll.hasVerticalScroller = false

@@ -10,7 +10,7 @@ struct PaperView: View {
         GeometryReader { area in
             let scale =
                 max(0.01, min((area.size.width - 54) / 1920, (area.size.height - 48) / 2560)) * model.zoom
-            if let image = model.image {
+            if let image = model.writingPaper ?? model.image {
                 ScrollView([.horizontal, .vertical]) {
                     ZStack(alignment: .topLeading) {
                         Image(decorative: image, scale: 1).resizable().interpolation(.high)
@@ -20,7 +20,7 @@ struct PaperView: View {
                             overlay(selection.rect, scale, .lagoon)
                         }
                         if let destination = model.destination { overlay(destination.rect, scale, .orange) }
-                        if let drag { overlay(drag, 1, .lagoon) }
+                        if model.tool != .text, let drag { overlay(drag, 1, .lagoon) }
                     }
                     .contentShape(Rectangle())
                     .gesture(
@@ -41,8 +41,9 @@ struct PaperView: View {
                     )
                     .overlay(alignment: .topLeading) {
                         if let writing = model.writing {
-                            EditingBlock(writing: writing, scale: scale)
+                            PageWriter(writing: writing, scale: scale)
                                 .id(ObjectIdentifier(writing))
+                                .allowsHitTesting(!model.draft.isEmpty || model.boxID != nil)
                         }
                     }
                     .padding(22)
@@ -71,19 +72,13 @@ struct PaperView: View {
     }
 }
 
-private struct EditingBlock: View {
+private struct PageWriter: View {
     @ObservedObject var writing: WritingSession
     let scale: CGFloat
     var body: some View {
         let box = writing.anchor
         InlineWriter(session: writing, scale: scale)
             .frame(width: CGFloat(box.width) * scale, height: CGFloat(writing.displayedHeight) * scale)
-            .background(.white)
-            .overlay(
-                RoundedRectangle(cornerRadius: 3).stroke(
-                    writing.overflows ? Color.orange : Color.lagoon, lineWidth: 1.5
-                ).allowsHitTesting(false)
-            )
             .offset(x: CGFloat(box.x) * scale, y: CGFloat(box.y) * scale)
     }
 }

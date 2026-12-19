@@ -251,17 +251,22 @@ public struct Notebook: Sendable {
         return try Page(bytes, metadata: bytes.fields(at: footer.address("PAGE\(index+1)")), index: index)
     }
 
-    public func image(_ index: Int, includePaper: Bool = true) throws -> CGImage {
+    public func image(_ index: Int, includePaper: Bool = true, hidingText id: Int? = nil) throws -> CGImage {
         let p = try page(index)
         var output = [UInt8](repeating: 255, count: Canvas.count)
         for name in try p.visibleLayers().reversed() {
             if name == "BGLAYER" && !includePaper { continue }
-            let plane =
+            var plane =
                 name == "MAINLAYER"
                 ? p.main
                 : try Page.pixels(
                     bytes, bytes.fields(at: p.metadata.address(name)),
                     blank: name == "BGLAYER" && p.metadata["PAGESTYLE"].hasPrefix("style_white"))
+            // The live editor replaces only its own raster. Recompose over
+            // the original paper so rules and other visible layers still show.
+            if name == "MAINLAYER", let id, let box = p.boxes.first(where: { $0.id == id }) {
+                box.region.clear(&plane)
+            }
             for i in output.indices where plane[i] != Canvas.clear {
                 let value = Canvas.tones[Int(plane[i])]
                 switch plane[i] {

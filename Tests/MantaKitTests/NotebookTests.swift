@@ -133,7 +133,11 @@ final class NotebookTests: XCTestCase {
         let env = ProcessInfo.processInfo.environment
         guard let path = env["INKRELAY_SAMPLE"] else { throw XCTSkip("Optional device fixture") }
         let note = try Storage.read(URL(fileURLWithPath: path))
-        for i in 0..<note.pageCount { _ = try note.image(i) }
+        for i in 0..<note.pageCount {
+            _ = try note.image(i)
+            let guide = try note.writingGuide(for: note.page(i))
+            if let start = guide.start { XCTAssertTrue(start.isClear(in: try note.page(i).main)) }
+        }
         let page = try note.page(1)
         let box = try XCTUnwrap(page.boxes.first)
         XCTAssertEqual(box.id, Int(env["INKRELAY_BOX"] ?? "219"))
