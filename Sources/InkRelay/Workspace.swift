@@ -27,9 +27,7 @@ enum Tool: String, CaseIterable {
 @MainActor
 final class Workspace: ObservableObject {
     struct Snapshot {
-        var note: Notebook
-        var copyOnly: Bool { note.requiresExport }
-        var flattened = false
+        let note: Notebook
     }
 
     @Published private(set) var source: URL?
@@ -65,15 +63,46 @@ final class Workspace: ObservableObject {
     var changed: Bool { snapshot?.note.bytes != base?.bytes }
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
-    var copyOnly: Bool { snapshot?.copyOnly ?? false }
+    var needsInkConfirmation: Bool { snapshot?.note.hasFlattenedInk ?? false }
     var hasDraft: Bool {
         if formattingChanged { return true }
         if let boxID { return draft != page?.boxes.first(where: { $0.id == boxID })?.text }
         return !draft.isEmpty
     }
     var safeToClose: Bool { !changed && !hasDraft }
-    var backups: URL {
-        URL.applicationSupportDirectory.appending(path: "InkRelay/Backups", directoryHint: .isDirectory)
+    let backups: URL
+    let autosave: Autosave
+    private var automaticBackups = AutomaticBackups()
+    @Published private(set) var autosaveError: String?
+
+    init(
+        defaults: UserDefaults = .standard, backups: URL? = nil,
+        delay: @escaping (Int) -> Duration = { .seconds($0) }
+    ) {
+        self.backups =
+            backups
+            ?? URL.applicationSupportDirectory.appending(
+                path: "InkRelay/Backups", directoryHint: .isDirectory)
+        autosave = Autosave(defaults: defaults, delay: delay)
+        autosave.preferencesChanged = { [weak self] in
+            self?.autosave.cancel()
+            self?.scheduleAutosave()
+        }
+    }
+
+    private func resetAutosave() {
+        autosave.cancel()
+        automaticBackups = AutomaticBackups()
+        autosaveError = nil
+    }
+
+    var saveStatus: String {
+        if conflict { return "File changed on disk • export your edits or reload" }
+        if needsInkConfirmation { return "Confirm ink changes with Save" }
+        if let autosaveError { return "Unsaved • " + autosaveError }
+        if meeting { return "Choose Save to name this meeting" }
+        if !safeToClose { return "Unsaved changes" }
+        return status
     }
 
     func confirm(_ title: String, _ detail: String, _ action: String) -> Bool {
@@ -85,7 +114,8 @@ final class Workspace: ObservableObject {
         return alert.runModal() == .alertFirstButtonReturn
     }
     func discard() -> Bool {
-        safeToClose
+        autosaveNow()
+        return safeToClose
             || confirm("Discard unsaved changes?", "Save or export first to keep your edits.", "Discard")
     }
     func choose() {
@@ -99,6 +129,7 @@ final class Workspace: ObservableObject {
         guard discard() else { return }
         do {
             let doc = try Storage.read(url)
+            resetAutosave()
             meeting = false
             tool = .text
             source = url
@@ -119,6 +150,7 @@ final class Workspace: ObservableObject {
         guard discard() else { return }
         do {
             let fresh = try Notebook.newMeeting()
+            resetAutosave()
             base = fresh
             source = nil
             meeting = true
@@ -140,11 +172,12 @@ final class Workspace: ObservableObject {
             undoStack.append(before)
             trimHistory()
             redoStack = []
-            snapshot = Snapshot(note: extended, flattened: before.flattened)
+            snapshot = Snapshot(note: extended)
             revision += 1
             tool = .text
             show(extended.pageCount - 1)
             status = "New page • ready to type"
+            scheduleAutosave()
         } catch { message = error.localizedDescription }
     }
 
@@ -338,10 +371,14 @@ final class Workspace: ObservableObject {
     private func commit(_ edit: Edit) throws {
         guard let before = snapshot else { return }
         let note = try before.note.applying(edit, to: number)
+        record(note, replacing: before)
+    }
+
+    private func record(_ note: Notebook, replacing before: Snapshot) {
         undoStack.append(before)
         trimHistory()
         redoStack = []
-        snapshot = Snapshot(note: note, flattened: before.flattened || edit.flattensInk)
+        snapshot = Snapshot(note: note)
         refresh()
     }
 
@@ -370,6 +407,7 @@ final class Workspace: ObservableObject {
         revision += 1
         status = changed ? "Unsaved changes" : "Watching local file"
         show(min(number, count - 1), ready: false)
+        scheduleAutosave()
     }
     private func beginWriting(_ area: Region, text: String, box: TextBox? = nil, point: CGPoint? = nil) {
         if let box {
@@ -389,7 +427,8 @@ final class Workspace: ObservableObject {
         session.update = { [weak self, weak session] string in
             guard let self, let session, self.writing === session else { return }
             self.draft = string
-            self.formattingChanged = session.changed && session.styled
+            self.formattingChanged = session.changed && (session.styled || session.styleData != nil)
+            self.scheduleAutosave()
         }
         session.finish = { [weak self, weak session] in
             guard let self, let session, self.finishWriting() else { return }
@@ -404,69 +443,150 @@ final class Workspace: ObservableObject {
         {
             clear()
             readyToType()
+            scheduleAutosave()
         }
+    }
+
+    /// Shared by page navigation and saving. Build and verify an edit before
+    /// changing the active session so failed writes leave the draft intact.
+    private func applyingDraft(to note: Notebook) throws -> Notebook {
+        guard hasDraft, let session = writing else { return note }
+        if let boxID, draft.isEmpty {
+            return try note.applying(.removeMeeting(box: boxID), to: number)
+        }
+        if let boxID, !session.styled, session.styleData == nil, !draft.contains("\n"),
+            let updated = try? note.applying(.replace(box: boxID, text: draft), to: number)
+        {
+            return updated
+        }
+        let content =
+            session.content.string == draft
+            ? session.content : NSAttributedString(string: draft, attributes: session.current.attributes)
+        let block = try MeetingLayout.render(content, at: session.anchor)
+        return try note.applying(.meeting(box: boxID, text: block), to: number)
     }
 
     @discardableResult
     func finishWriting() -> Bool {
-        guard let session = writing else { return !hasDraft }
-        if !hasDraft {
+        guard writing != nil, let before = snapshot else { return !hasDraft }
+        guard hasDraft else {
             clear()
             return true
         }
         do {
-            if let boxID, draft.isEmpty {
-                try commit(.removeMeeting(box: boxID))
-                return true
-            }
-            if let boxID, !session.styled, session.styleData == nil, !draft.contains("\n"),
-                (try? commit(.replace(box: boxID, text: draft))) != nil
-            {
-                return true
-            }
-            let attributed =
-                session.content.string == draft
-                ? session.content : NSAttributedString(string: draft, attributes: session.current.attributes)
-            let block = try MeetingLayout.render(attributed, at: session.anchor)
-            try commit(.meeting(box: boxID, text: block))
-            return writing == nil
+            let updated = try applyingDraft(to: before.note)
+            record(updated, replacing: before)
+            return true
         } catch {
             message = error.localizedDescription
             return false
         }
     }
+
     func applyText() { finishWriting() }
 
+    private var canAutosave: Bool {
+        autosave.enabled && source != nil && !safeToClose && !conflict && !needsInkConfirmation
+            && (!hasDraft || writing != nil)
+    }
+
+    private func scheduleAutosave() {
+        autosaveError = nil
+        guard canAutosave else {
+            autosave.cancel()
+            return
+        }
+        autosave.schedule { [weak self] in self?.autosaveNow() }
+    }
+
+    func autosaveNow() {
+        guard canAutosave else { return }
+        guard writing?.view.hasMarkedText() != true else {
+            scheduleAutosave()
+            return
+        }
+        persist(automatic: true)
+    }
+
     func save() {
-        let previous = writing
-        defer { readyToType(resuming: previous) }
-        guard finishWriting(), let snapshot else { return }
-        if meeting {
+        if source == nil {
+            let previous = writing
+            defer { readyToType(resuming: previous) }
+            guard meeting, finishWriting() else { return }
             exportSnapshot()
             return
         }
-        guard let source, let base, changed else { return }
-        if snapshot.copyOnly || conflict {
-            exportSnapshot()
-            return
-        }
-        guard
-            confirm(
-                "Save to \(source.lastPathComponent)?",
-                "Finish syncing and close the notebook on your tablet first. A local backup will be kept. Test with duplicates before using important notes.",
+        if needsInkConfirmation
+            && !confirm(
+                "Save flattened ink?",
+                "Edited ink pages will lose their original stroke history and individual stroke erasing. A backup will be kept. Use Export Copy to preserve the original file.",
                 "Back Up & Save")
-        else { return }
+        {
+            return
+        }
+        persist(automatic: false)
+    }
+
+    /// The complete save runs serially on the workspace actor. No edit or
+    /// external reload can interleave the disk checks and the new baseline.
+    private func persist(automatic: Bool) {
+        guard let source, let base, let current = snapshot, !safeToClose else { return }
+        guard !conflict else {
+            if !automatic { message = NoteError.conflict.localizedDescription }
+            return
+        }
+        guard !hasDraft || writing != nil else {
+            if !automatic { message = "Place the recognized text on a page before saving." }
+            return
+        }
+        autosave.cancel()
         do {
-            try Storage.save(snapshot.note, base: base, to: source, backupFolder: backups)
-            self.base = snapshot.note
+            let updated = try applyingDraft(to: current.note)
+            let saved = try Notebook(updated.bytes)
+            // Prepare a fresh text baseline without resigning the first responder.
+            let editing = hasDraft ? writing : nil
+            var savedPage: Page?
+            var savedImage: CGImage?
+            var savedBox: TextBox?
+            if let editing {
+                let page = try saved.page(number)
+                savedPage = page
+                savedImage = try saved.image(number)
+                if !draft.isEmpty {
+                    savedBox = page.boxes.first {
+                        $0.region.x == editing.anchor.x && $0.region.y == editing.anchor.y && $0.text == draft
+                    }
+                    guard savedBox != nil else { throw NoteError.verification }
+                }
+            }
+            let backup = try Storage.save(
+                updated, base: base, to: source, backupFolder: backups, allowFlattenedInk: !automatic)
+            if automatic { automaticBackups.record(backup, previous: base.bytes) }
+            self.base = saved
+            snapshot = Snapshot(note: saved)
             observedDate = date(source)
             undoStack = []
             redoStack = []
-            clear()
-            status = "Saved locally • backup created"
+            if let editing, let savedPage, let savedImage {
+                // The paper behind the live view still excludes this text.
+                writingPaper = writingPaper ?? image
+                page = savedPage
+                image = savedImage
+                guide = try? saved.writingGuide(for: savedPage)
+                boxID = savedBox?.id
+                editing.markSaved(styles: savedBox.flatMap { savedPage.styles(for: $0.id) })
+                formattingChanged = false
+                revision += 1
+            }
+            autosaveError = nil
+            status =
+                automatic
+                ? "Autosaved at " + Date().formatted(date: .omitted, time: .standard)
+                : "Saved locally • backup created"
         } catch {
             if let noteError = error as? NoteError, noteError == .conflict { conflict = true }
-            message = error.localizedDescription
+            autosaveError = error.localizedDescription
+            if !automatic { message = error.localizedDescription }
         }
     }
     func export() {
@@ -477,7 +597,7 @@ final class Workspace: ObservableObject {
     }
     private func exportSnapshot() {
         guard let snapshot else { return }
-        if snapshot.flattened
+        if snapshot.note.hasFlattenedInk
             && !confirm(
                 "Export a flattened copy?",
                 "Edited ink pages lose their stroke history and individual stroke erasing. The source stays unchanged.",
@@ -490,7 +610,10 @@ final class Workspace: ObservableObject {
         panel.nameFieldStringValue =
             source.map { $0.deletingPathExtension().lastPathComponent + " – Edited.note" }
             ?? "Meeting notes.note"
-        panel.message = "Choose a new filename. This creates a separate notebook with a new ID."
+        panel.message =
+            meeting
+            ? "Choose a location for this meeting. Future saves will update this file."
+            : "Choose a new filename. This creates a separate notebook with a new ID."
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 guard url.pathExtension.lowercased() == "note" else {
@@ -499,6 +622,7 @@ final class Workspace: ObservableObject {
                 try Storage.export(snapshot.note, to: url)
                 if meeting {
                     let saved = try Storage.read(url)
+                    resetAutosave()
                     self.base = saved
                     self.source = url
                     self.snapshot = Snapshot(note: saved)
@@ -508,7 +632,7 @@ final class Workspace: ObservableObject {
                     redoStack = []
                     status = "Meeting saved"
                 } else {
-                    status = "Exported a copy • original unchanged"
+                    status = "Exported a copy • original still open"
                 }
             } catch { message = error.localizedDescription }
         }
@@ -530,6 +654,7 @@ final class Workspace: ObservableObject {
         }
         guard safeToClose, !reading else {
             conflict = true
+            autosave.cancel()
             return
         }
         open(source, reload: true, addToRecents: false)

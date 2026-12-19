@@ -23,11 +23,13 @@ public enum Storage {
     /// Lock cooperating local writers, then compare actual bytes, not dates.
     /// No local lock can serialize a disconnected tablet, so retain a backup.
     @discardableResult
-    public static func save(_ note: Notebook, base: Notebook, to url: URL, backupFolder: URL) throws -> URL {
-        guard !note.requiresExport else {
-            throw NoteError.unsupported("This edit requires a separate export.")
+    public static func save(
+        _ note: Notebook, base: Notebook, to url: URL, backupFolder: URL, allowFlattenedInk: Bool = false
+    ) throws -> URL {
+        guard !note.hasFlattenedInk || allowFlattenedInk else {
+            throw NoteError.unsupported("Confirm the loss of stroke history before saving ink changes.")
         }
-        guard note.bytes.starts(with: base.bytes),
+        guard note.bytes.prefix(base.bytes.count) == base.bytes,
             note.header["FILE_ID"] == base.header["FILE_ID"]
         else { throw NoteError.conflict }
         let backup = backupFolder.appendingPathComponent(UUID().uuidString + ".note")

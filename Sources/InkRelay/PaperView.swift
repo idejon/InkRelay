@@ -100,10 +100,12 @@ struct Inspector: View {
                     Button("Clear Selection") { if model.leaveDraft() { model.clear() } }
                         .buttonStyle(.link)
                 }
-                if model.copyOnly {
-                    Label("Export only", systemImage: "doc.on.doc").font(.headline)
-                    Text("New boxes and ink edits must be exported to a separate test notebook.")
-                        .foregroundStyle(.secondary)
+                if model.needsInkConfirmation {
+                    Label("Autosave paused", systemImage: "doc.on.doc").font(.headline)
+                    Text(
+                        "Choose Save to confirm the loss of stroke history, or Export Copy to keep the original."
+                    )
+                    .foregroundStyle(.secondary)
                 }
             }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
         }.background(.background)
@@ -133,7 +135,7 @@ struct Inspector: View {
         }
     }
     @ViewBuilder var inkTools: some View {
-        Label("Flattened copy", systemImage: "exclamationmark.triangle").font(.headline).foregroundStyle(
+        Label("Flattened ink", systemImage: "exclamationmark.triangle").font(.headline).foregroundStyle(
             .orange)
         Text("Edited pages lose individual stroke erasing. Pages with native text are protected.")
             .foregroundStyle(.secondary)

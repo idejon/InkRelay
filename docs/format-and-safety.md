@@ -32,14 +32,20 @@ The editor and renderer use TextKit at the same logical width. One point maps to
 
 [MeetingText](../Sources/MantaKit/MeetingText.swift) writes the string, including literal list markers, to a rectangular text record. The native record has one nominal font size. A separate, unreferenced block just before the path table stores bounded JSON style runs indexed by record and UTF-16 range. The reader checks coverage and restricts fonts, sizes and tones. Missing or invalid style data falls back to plain text. A device rewrite can drop this block. Removing an InkRelay block retires its reserved rectangle and clears its pixels without renumbering other paths.
 
-New meetings carry a small unreferenced `IRMEET01` block immediately before the final footer. InkRelay preserves this marker when it writes the next generation of a meeting. It allows repeated saves of text and new pages with the existing backup and conflict checks. An imported notebook without the marker, including a meeting whose footer the tablet replaced, requires a new copy for these operations. The marker is a format convention and supplies no authentication.
+InkRelay retains the optional `IRMEET01` marker on meetings for compatibility with older releases. All supported open notebooks use the same save path and keep their active file identifier. Only exporting a new file assigns a new identifier.
 
 ## Safety boundaries
 
 - Standard, portrait N5 pages only. Unknown recognition state, vector layouts or hidden main layers can prevent editing. Some unsupported pages display an error while other pages remain accessible.
-- Existing single-line text replacements can be saved in place. New record geometry is inferred, so insertion into an imported notebook requires a separate export. The app has no freehand drawing tool.
-- Moving or erasing a rectangle changes pixels. Old stroke geometry would become misleading, so an ink export drops `TOTALPATH` for the entire affected page, including other layers. Untouched pages retain their path tables. The app refuses ink operations on pages with active text boxes. Treat ink exports as disposable. Review headings and links separately because their coordinates are not moved.
+- New text records use inferred geometry. Test a duplicate on the tablet before editing important notebooks. The app has no freehand drawing tool.
+- Moving or erasing a rectangle changes pixels. Old stroke geometry would become misleading, so a saved ink edit drops `TOTALPATH` for the entire affected page, including other layers. Untouched pages retain their path tables. The app refuses ink operations on pages with active text boxes. Autosave pauses until the user confirms a manual save or undoes the ink changes. Review headings and links separately because their coordinates are not moved.
 - Recognition uses the selected area without the paper template. The original handwriting remains when placing a transcription. Vision can misread text or be unavailable. Check the result before applying it.
+
+## Scheduling and saving
+
+[Autosave](../Sources/InkRelay/Autosave.swift) schedules a single timer when the first unsaved change arrives. The default interval is 30 seconds. Subsequent typing does not reset that timer. Changing the interval reschedules pending work. Switching documents or quitting attempts an immediate save if autosave is enabled. New meetings need an initial save location.
+
+The timer and ⌘S use the same verified save path. InkRelay builds a new snapshot from the live text, validates the active rectangle and updates the editor baseline only after a successful write. This preserves the text selection and native typing undo history. Saving clears the document-level undo and redo stacks. Unplaced OCR results, unfinished input method composition and changes that require ink confirmation are excluded from autosave. Check the status bar after a failed write. Correct the problem and press ⌘S to retry.
 
 ## Local file coordination
 
@@ -56,4 +62,4 @@ An external writer can ignore the lock or race the last check. A disconnected ta
 3. Copy the relevant backup into an unsynced folder and open the copy. Verify all pages. Keep the backup in place until recovery is complete.
 4. Use **Export Copy** with a fresh name and import that copy into Partner. Check it on the tablet before retiring any older version.
 
-Backups are local files and are not automatically pruned. Treat them as confidential and manage disk use accordingly.
+Each manual save keeps a backup. Within one open session, autosave keeps the first pre-save backup and the most recent rollback point. An older intermediate backup is removed only if it still matches the corresponding bytes of the notebook. Treat these files as confidential and monitor disk use, especially if you choose short intervals.

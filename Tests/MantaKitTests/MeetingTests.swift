@@ -95,7 +95,7 @@ final class MeetingTests: XCTestCase {
         XCTAssertEqual(editor.draft, text)
         XCTAssertTrue(editor.finishWriting(), editor.message ?? "")
         let note = try XCTUnwrap(editor.snapshot?.note)
-        XCTAssertFalse(note.requiresExport)
+        XCTAssertFalse(note.hasFlattenedInk)
         let restored = try Notebook(note.bytes)
         let page = try restored.page(0)
         let box = try XCTUnwrap(page.boxes.first)
@@ -123,7 +123,7 @@ final class MeetingTests: XCTestCase {
     }
 
     @MainActor
-    func testSaveMeetingAgainAndProtectImportedNotebook() async throws {
+    func testSaveMeetingAgainAndEditImportedNotebook() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -141,11 +141,11 @@ final class MeetingTests: XCTestCase {
         XCTAssertEqual(try Storage.read(backup).bytes, original.bytes)
         XCTAssertEqual(try Storage.read(url).page(0).boxes.first?.text, text.string)
         let imported = try Fixture.make()
-        XCTAssertTrue(try imported.applying(edit, to: 0).requiresExport)
-        XCTAssertTrue(try imported.addingPage().requiresExport)
+        XCTAssertFalse(try imported.applying(edit, to: 0).hasFlattenedInk)
+        XCTAssertFalse(try imported.addingPage().hasFlattenedInk)
         var rewritten = next.bytes
         rewritten.finish(next.footer)
-        XCTAssertTrue(try Notebook(rewritten).addingPage().requiresExport)
+        XCTAssertFalse(try Notebook(rewritten).addingPage().hasFlattenedInk)
     }
 
     @MainActor

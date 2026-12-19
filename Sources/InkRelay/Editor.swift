@@ -74,7 +74,7 @@ struct Editor: View {
             }.pickerStyle(.segmented).labelsHidden().frame(width: 300)
             Spacer()
             Button("Export Copy…", action: model.export).disabled(model.hasDraft && model.writing == nil)
-            Button(model.copyOnly && !model.meeting ? "Save Copy…" : "Save", action: model.save).buttonStyle(
+            Button(model.meeting ? "Save…" : "Save", action: model.save).buttonStyle(
                 .borderedProminent
             )
             .disabled(
@@ -115,19 +115,13 @@ struct Editor: View {
         HStack(spacing: 12) {
             Circle().fill(model.conflict || model.changed || model.hasDraft ? .orange : Color.lagoon).frame(
                 width: 7, height: 7)
-            Text(
-                model.conflict
-                    ? "File changed on disk • export your edits or reload"
-                    : model.writing != nil
-                        ? "Return continues a list  ·  Tab indents  ·  ⌘S saves"
-                        : model.tool == .text && !model.changed && model.draft.isEmpty
-                            ? "Click blank paper or add a page to type" : model.status
-            )
-            .lineLimit(1)
+            Text(model.saveStatus).lineLimit(1).help(model.saveStatus)
             if model.conflict, let url = model.source {
                 Button("Reload") { model.open(url, reload: true) }
             }
             Spacer()
+            AutosaveIndicator(autosave: model.autosave)
+            Divider().frame(height: 14)
             Text(model.page?.title ?? "").foregroundStyle(.secondary)
             Divider().frame(height: 14)
             Button {

@@ -65,8 +65,7 @@ struct TypographyIndex {
 }
 
 extension Notebook {
-    // Only a meeting created here and last written here opts in to updating
-    // meeting text in place. A tablet rewrite normally replaces the footer.
+    // Preserve the meeting marker so older builds can still update their own files.
     static let meetingMarker = Data("IRMEET01".utf8)
     var isMeeting: Bool {
         guard let offset = try? bytes.number(at: bytes.count - 4), offset >= 12,
@@ -95,7 +94,7 @@ extension Notebook {
         var directory = footer
         try Self.appendBlank(to: &data, directory: &directory, number: pageCount + 1, meeting: isMeeting)
         var note = try Notebook(data)
-        note.requiresExport = requiresExport || !isMeeting
+        note.hasFlattenedInk = hasFlattenedInk
         _ = try note.page(pageCount)
         return note
     }

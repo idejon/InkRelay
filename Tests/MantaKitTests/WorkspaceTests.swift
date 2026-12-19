@@ -26,16 +26,16 @@ final class WorkspaceTests: XCTestCase {
             editor.draft = "Ready for review"
             editor.applyText()
             XCTAssertEqual(editor.page?.boxes.first?.text, "Ready for review")
-            XCTAssertFalse(editor.copyOnly)
+            XCTAssertFalse(editor.needsInkConfirmation)
             XCTAssertTrue(editor.changed)
             editor.undo()
             XCTAssertFalse(editor.changed)
             editor.redo()
             XCTAssertEqual(editor.page?.boxes.first?.text, "Ready for review")
             editor.apply(.insert(try Region(300, 600, 1200, 64), "Schedule release"))
-            XCTAssertTrue(editor.copyOnly)
+            XCTAssertFalse(editor.needsInkConfirmation)
             editor.undo()
-            XCTAssertFalse(editor.copyOnly)
+            XCTAssertFalse(editor.needsInkConfirmation)
         }
     }
 

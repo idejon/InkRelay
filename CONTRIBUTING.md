@@ -46,6 +46,8 @@ Use a new, disposable notebook with two or more portrait pages. Put an existing,
 INKRELAY_SAMPLE="/path/to/duplicate.note" INKRELAY_BOX=0 swift test -c release --filter testLocalNotebook
 ```
 
-For a format change, include the expected visible result, which metadata changed, a regression test and any device checks performed. Verify both the page image and the text in edit mode. Check an untouched page and stroke erasing. Keep experimental changes to imported notebooks export-only until device results are reproducible.
+The optional `testLocalImportedPageSave` checks manual and automatic saves on a disposable duplicate. Set `INKRELAY_SAMPLE` to a test notebook with blank space on its final page and `INKRELAY_SAVED_SAMPLE` to a new path outside the repository. The test refuses to overwrite the output path.
+
+For a format change, include the expected visible result, which metadata changed, a regression test and any device checks performed. Verify both the page image and the text in edit mode. Check an untouched page and stroke erasing. Verify that both manual and automatic saves preserve the file ID, detect conflicts and leave a readable backup. Use a disposable duplicate for all device tests.
 
 Do not commit personal notebooks, OCR transcripts, local paths or screenshots of private data. Describe file issues with synthetic inputs and the format version. Contributions are licensed under Apache 2.0.

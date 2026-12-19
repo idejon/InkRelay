@@ -30,8 +30,8 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
     private let storage: NSTextStorage
     let view: MeetingView
     let anchor: Region
-    let original: NSAttributedString
-    let styleData: Data?
+    private(set) var original: NSAttributedString
+    private(set) var styleData: Data?
     let position: CGPoint?
     var update: ((String) -> Void)?
     var cancel: (() -> Void)?
@@ -94,6 +94,13 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
         if original.length == 0 { view.typingAttributes = defaults.attributes }
         view.delegate = self
         syncSelection()
+    }
+
+    /// Keep the live text view, typing attributes, selection and undo manager.
+    func markSaved(styles: Data?) {
+        original = NSAttributedString(attributedString: content)
+        styleData = styles
+        styled = false
     }
 
     func focus() {

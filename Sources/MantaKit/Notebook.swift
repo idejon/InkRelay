@@ -16,10 +16,6 @@ public enum Edit: Sendable {
         }
     }
 
-    public var needsCopy: Bool {
-        if case .replace = self { return false }
-        return true
-    }
 }
 
 public struct Page: Sendable {
@@ -220,7 +216,7 @@ public struct Notebook: Sendable {
     public static let limit = 256 << 20
     public let bytes: Data
     public let pageCount: Int
-    public internal(set) var requiresExport = false
+    public internal(set) var hasFlattenedInk = false
     let footer: Fields
     let header: Fields
 
@@ -297,12 +293,7 @@ public struct Notebook: Sendable {
         if isMeeting { data.add(Self.meetingMarker) }
         data.finish(directory)
         var updated = try Notebook(data)
-        switch edit {
-        case .meeting, .removeMeeting:
-            updated.requiresExport = requiresExport || !isMeeting
-        default:
-            updated.requiresExport = requiresExport || edit.needsCopy
-        }
+        updated.hasFlattenedInk = hasFlattenedInk || edit.flattensInk
         let check = try updated.page(index)
         guard check.typography.values == result.styles.values, check.main == result.pixels,
             check.paths.records == result.paths.records,

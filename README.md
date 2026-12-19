@@ -42,7 +42,15 @@ For packaging without installation, use `./scripts/build-app.sh`. Avoid launchin
 3. Use the toolbar to style a selection or change what you type next. It includes headings, font, size, grayscale ink, bold (⌘B), italic (⌘I), underline (⌘U), strikethrough and alignment.
 4. Choose bullets, numbers or a checklist. **Return** continues the list. Press **Return** on an empty item to end it. Use **Tab** and **Shift-Tab** to indent and outdent. Use the checkmark button to toggle a task.
 5. Click elsewhere, switch pages or press ⌘Return to apply the current edit. Delete all the text in an InkRelay text block to remove it. **Add Page** (⇧⌘N) opens a blank page ready for typing. Text does not flow across pages automatically.
-6. Press **⌘S** to apply your edits and save. You can update a meeting created and last written by InkRelay, with a local backup. Adding pages or formatted blocks to an imported notebook requires **Save Copy**.
+6. Press **⌘S** to save to the open notebook, including formatted text and new pages. For a new meeting, choose a filename and location the first time.
+
+### Autosave
+
+Autosave is **on by default**. After the first change, InkRelay saves the open file within 30 seconds, including text still being typed. Use **InkRelay → Settings** (⌘,) or the **Autosave** menu in the status bar to turn it off or choose 5, 15, 30, 60, 120 or 300 seconds. The status bar shows the last successful autosave or explains why a change is still unsaved.
+
+If the file changes on disk while you are editing, saving pauses. Use **Export Copy** to preserve your edits before reloading. Moving or erasing ink also pauses autosave because it removes stroke history. Choose **Save** to confirm or **Export Copy** to keep a separate version.
+
+To experiment without changing the synced file, duplicate it first. **Export Copy** leaves the original open with its current autosave setting. Find local backups under **File → Show Backups**.
 
 **Device testing** covers single-line replacement in an existing box. New notebooks, multiline boxes and added pages still need Manta testing. A tablet rewrite may discard Mac formatting or change wrapping. Keep a separate Mac copy of important work.
 
@@ -68,10 +76,10 @@ Use one writer at a time. InkRelay cannot see pending remote edits, merge confli
 
 | Tool | Behavior | Limits |
 | --- | --- | --- |
-| Plain text | Edit an existing main-layer text box and keep other path records intact | In-place replacement is limited to one line within the original bounds. The rectangle is repainted. Ink underneath can be lost. |
+| Plain text | Edit an existing main-layer text box and keep other path records intact | A plain single-line edit reuses the original bounds. The rectangle is repainted. Ink underneath can be lost. |
 | Meetings | Type paragraphs, lists and individual sentences in separate blocks | Experimental. Blocks must fit the page and avoid other main-layer content. Paste inserts plain text. |
-| Ink | Drag a rectangle, then erase or click a destination to move or duplicate | Main-layer pixels only. Export flattens stroke history on edited pages. Pages with native text boxes are protected. |
-| Recognize | Select handwriting, review Apple Vision's transcription, then copy or place it on blank paper | Experimental. Recognition depends on local Vision support and handwriting quality. Placing text in imported notebooks requires export. |
+| Ink | Drag a rectangle, then erase or click a destination to move or duplicate | Main-layer pixels only. Saving ink edits flattens stroke history on edited pages after confirmation. Pages with native text boxes are protected. |
+| Recognize | Select handwriting, review Apple Vision's transcription, then copy or place it on blank paper | Experimental. Recognition depends on local Vision support and handwriting quality. Place the transcript on a page before saving. |
 | Review | Browse thumbnails, zoom, undo and redo applied changes | Standard portrait pages with built-in RLE backgrounds. No PDF, custom PNG template, or real-time recognition support. |
 
 The file limit is 256 MiB. There is no Notability conversion, cloud login, network client, or telemetry in the app.

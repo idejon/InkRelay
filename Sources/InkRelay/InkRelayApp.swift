@@ -33,6 +33,7 @@ struct InkRelayApp: App {
     var body: some Scene {
         Window("InkRelay", id: "editor") {
             Editor(model: delegate.workspace)
+                .onDisappear { delegate.workspace.autosaveNow() }
                 .onOpenURL { delegate.workspace.open($0) }
         }
         .defaultSize(width: 1200, height: 840)
@@ -62,7 +63,7 @@ struct InkRelayApp: App {
                 }
             }
         }
-
+        Settings { SavingSettings(autosave: delegate.workspace.autosave) }
     }
 }
 
