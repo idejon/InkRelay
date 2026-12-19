@@ -21,11 +21,19 @@ Use macOS 14 or later and a Swift 6 toolchain with the macOS SDK. The app has no
 git clone https://github.com/idejon/InkRelay.git
 cd InkRelay
 swift test -c release
-./scripts/build-app.sh
-open .build/InkRelay.app
+./scripts/deploy.sh
+open "$HOME/Applications/InkRelay.app"
 ```
 
 The script generates the icon and signs the local build ad hoc. There is no Developer ID or notarization requirement to compile the project locally.
+
+### Updating without duplicate Spotlight results
+
+Quit InkRelay and run `./scripts/deploy.sh` again. Deployment moves the signed build out of `.build`, replaces the previous copy at the same path and asks Launch Services and Spotlight to refresh InkRelay. If registration is unavailable during a remote build, double-click [refresh-spotlight.command](scripts/refresh-spotlight.command) in Finder from your Mac login session. The command retries registration without building or opening any notebooks.
+
+By default deployment uses `~/Applications`. To keep an existing installation somewhere else, set `git config --local inkrelay.installDirectory "/path/to/containing folder"` before deploying. For a retired location you have already emptied, use `git config --local --add inkrelay.previousDirectory "/path/to/old folder"`. Deployment requests removal of stale registrations only at those empty app paths. It leaves installations in other folders alone.
+
+For packaging without installation, use `./scripts/build-app.sh`. Avoid launching the temporary `.build/InkRelay.app` if you also have an installed copy.
 
 ## Take meeting notes
 

@@ -7,9 +7,12 @@ For a focused first change, add a synthetic edge case to the RLE, text or confli
 ```sh
 swift test -c release
 ./scripts/build-app.sh
+./scripts/test-deploy.sh
 xcrun swift-format format --in-place --recursive Package.swift Sources Tests scripts
 git diff --check
 ```
+
+The deployment test runs against a temporary install directory, with simulated Launch Services and Spotlight commands. It checks repeated updates, rollback, and protection of unrelated and newer installations.
 
 The app and package require Swift 6 and macOS 14 or newer. The default suite skips the private-device integration check and the optional Vision check. To exercise optical character recognition on generated printed text, run the following on a Mac with Apple Vision available.
 
