@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Use a separate installation of the upstream parser. Never submit user data.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${SNFORMAT_ROOT:?Set SNFORMAT_ROOT to a checkout of troussos/supernote-editor}"
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+export INKRELAY_FIXTURE="$scratch/fixture.note"
+swift test -c release --filter testTextRoundTripPreservesReferences "$@"
+PYTHONPATH="$SNFORMAT_ROOT" python3 -m snformat verify "$INKRELAY_FIXTURE"
