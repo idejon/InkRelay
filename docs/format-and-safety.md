@@ -18,16 +18,24 @@ See [Blocks.swift](../Sources/MantaKit/Blocks.swift), [TextBox.swift](../Sources
 
 ## Write path
 
-`Notebook.applying` returns a new immutable snapshot. Changing existing text replaces one field, recalculates the nested lengths and redraws the reserved region with Core Text. The Mac font is a substitute. Spacing can change when the Manta lays out the line again. Avoid text over drawings.
+`Notebook.applying` returns a new immutable snapshot. A plain single-line edit to an existing native box replaces one field, recalculates the nested lengths and redraws the reserved region with Core Text. The Mac font is a substitute. Spacing can change when the Manta lays out the line again. Avoid text over drawings.
 
 The writer appends the new bitmap, layer descriptor, path table, page descriptor, footer and tail. Absolute offsets outside that branch remain valid. A second read checks the page count, page metadata, every edited-plane pixel and the complete path table before the snapshot can be saved. The optional [snformat check](../scripts/verify-interop.sh) separately validates the container and raster encoding. It does not prove that the tablet will accept every new text record.
 
 An export adds a fresh active header and footer. **Old blocks remain in the file**, including prior text and identifiers. Exporting or erasing content does not redact it. Repeated updates grow the file. InkRelay does not compact unknown records.
 
+## Meeting notes
+
+The editor and renderer use TextKit at the same logical width. One point maps to four device pixels before zoom. [WritingSession](../Sources/InkRelay/WritingSession.swift) manages selection, typing and list commands. [Typography](../Sources/InkRelay/Typography.swift) measures the block and produces a grayscale raster. A block that exceeds the page or would cover another main-layer object stays in the editor for correction.
+
+[MeetingText](../Sources/MantaKit/MeetingText.swift) writes the string, including literal list markers, to a rectangular text record. The native record has one nominal font size. A separate, unreferenced block just before the path table stores bounded JSON style runs indexed by record and UTF-16 range. The reader checks coverage and restricts fonts, sizes and tones. Missing or invalid style data falls back to plain text. A device rewrite can drop this block. Removing an InkRelay block retires its reserved rectangle and clears its pixels without renumbering other paths.
+
+New meetings carry a small unreferenced `IRMEET01` block immediately before the final footer. InkRelay preserves this marker when it writes the next generation of a meeting. It allows repeated saves of text and new pages with the existing backup and conflict checks. An imported notebook without the marker, including a meeting whose footer the tablet replaced, requires a new copy for these operations. The marker is a format convention and supplies no authentication.
+
 ## Safety boundaries
 
 - Standard, portrait N5 pages only. Unknown recognition state, vector layouts or hidden main layers can prevent editing. Some unsupported pages display an error while other pages remain accessible.
-- Existing single-line text replacements can be saved in place. New record geometry is inferred, so insertion requires a separate export. The app has no freehand drawing tool.
+- Existing single-line text replacements can be saved in place. New record geometry is inferred, so insertion into an imported notebook requires a separate export. The app has no freehand drawing tool.
 - Moving or erasing a rectangle changes pixels. Old stroke geometry would become misleading, so an ink export drops `TOTALPATH` for the entire affected page, including other layers. Untouched pages retain their path tables. The app refuses ink operations on pages with active text boxes. Treat ink exports as disposable. Review headings and links separately because their coordinates are not moved.
 - Recognition uses the selected area without the paper template. The original handwriting remains when placing a transcription. Vision can misread text or be unavailable. Check the result before applying it.
 

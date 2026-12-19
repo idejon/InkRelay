@@ -16,12 +16,22 @@ struct Editor: View {
             } else {
                 controls
                 Divider()
+                if model.tool == .text {
+                    if let session = model.writing {
+                        FormattingBar(writing: session)
+                    } else {
+                        TypeControls(session: nil)
+                    }
+                    Divider()
+                }
                 HStack(spacing: 0) {
                     sidebar.frame(width: 156)
                     Divider()
                     PaperView(model: model)
-                    Divider()
-                    Inspector(model: model).frame(width: 270)
+                    if model.tool != .text {
+                        Divider()
+                        Inspector(model: model).frame(width: 270)
+                    }
                 }
                 Divider()
                 statusBar
@@ -30,7 +40,7 @@ struct Editor: View {
         .frame(minWidth: 960, minHeight: 620)
         .background(Color(nsColor: .windowBackgroundColor))
         .tint(.lagoon)
-        .navigationTitle(model.source?.lastPathComponent ?? "InkRelay")
+        .navigationTitle(model.source?.lastPathComponent ?? (model.meeting ? "Meeting notes" : "InkRelay"))
         .onReceive(clock) { _ in model.observeFile() }
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first else { return false }
@@ -49,6 +59,8 @@ struct Editor: View {
     private var controls: some View {
         HStack(spacing: 14) {
             Button(action: model.choose) { Label("Open", systemImage: "folder") }
+            Button(action: model.addPage) { Image(systemName: "plus.rectangle.on.rectangle") }.help(
+                "Add blank page  ⇧⌘N")
             Divider().frame(height: 20)
             Button(action: model.undo) { Image(systemName: "arrow.uturn.backward") }
                 .disabled(!model.canUndo).help("Undo applied edit")
@@ -61,9 +73,13 @@ struct Editor: View {
                 }
             }.pickerStyle(.segmented).labelsHidden().frame(width: 300)
             Spacer()
-            Button("Export Copy…", action: model.export).disabled(model.hasDraft)
-            Button("Save", action: model.save).buttonStyle(.borderedProminent)
-                .disabled(model.copyOnly || !model.changed || model.hasDraft || model.conflict)
+            Button("Export Copy…", action: model.export).disabled(model.hasDraft && model.writing == nil)
+            Button(model.copyOnly && !model.meeting ? "Save Copy…" : "Save", action: model.save).buttonStyle(
+                .borderedProminent
+            )
+            .disabled(
+                (!model.changed && !model.hasDraft && !model.meeting)
+                    || (model.hasDraft && model.writing == nil) || model.conflict)
         }
         .padding(.horizontal, 18).frame(height: 54)
     }
@@ -97,9 +113,17 @@ struct Editor: View {
     }
     private var statusBar: some View {
         HStack(spacing: 12) {
-            Circle().fill(model.conflict || model.changed ? .orange : Color.lagoon).frame(width: 7, height: 7)
-            Text(model.conflict ? "File changed on disk • export your edits or reload" : model.status)
-                .lineLimit(1)
+            Circle().fill(model.conflict || model.changed || model.hasDraft ? .orange : Color.lagoon).frame(
+                width: 7, height: 7)
+            Text(
+                model.conflict
+                    ? "File changed on disk • export your edits or reload"
+                    : model.writing != nil
+                        ? "Return continues a list  ·  Tab indents  ·  ⌘Return finishes"
+                        : model.tool == .text && !model.changed && model.draft.isEmpty
+                            ? "Click to type  ·  Drag to set text width" : model.status
+            )
+            .lineLimit(1)
             if model.conflict, let url = model.source {
                 Button("Reload") { model.open(url, reload: true) }
             }
@@ -147,10 +171,14 @@ struct Welcome: View {
                         startPoint: .topLeading, endPoint: .bottomTrailing),
                     in: RoundedRectangle(cornerRadius: 24))
             Text("InkRelay").font(.system(size: 38, weight: .semibold, design: .rounded))
-            Text("Open a Supernote Manta notebook from your Mac.\nStart with a duplicate while testing.")
+            Text("Take meeting notes or open a Supernote Manta notebook.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
+            Button(action: model.newMeeting) {
+                Label("New Meeting", systemImage: "square.and.pencil").frame(width: 180)
+            }
+            .buttonStyle(.borderedProminent).controlSize(.large)
             Button(action: model.choose) { Label("Open Notebook…", systemImage: "folder").frame(width: 180) }
-                .buttonStyle(.borderedProminent).controlSize(.large)
+                .controlSize(.large)
             Text("Or drop a .note file here").font(.callout).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.lagoon.opacity(0.04))

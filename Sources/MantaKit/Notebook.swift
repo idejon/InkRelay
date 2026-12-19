@@ -4,6 +4,8 @@ import Foundation
 public enum Edit: Sendable {
     case replace(box: Int, text: String)
     case insert(Region, String)
+    case meeting(box: Int?, text: MeetingText)
+    case removeMeeting(box: Int)
     case erase(Region)
     case transfer(Region, x: Int, y: Int, copy: Bool)
 
@@ -27,6 +29,8 @@ public struct Page: Sendable {
     let layer: Fields
     let main: [UInt8]
     let paths: PathTable
+    let typography: TypographyIndex
+    public func styles(for box: Int) -> Data? { typography.values[box] }
     let index: Int
 
     init(_ data: Data, metadata: Fields, index: Int) throws {
@@ -40,6 +44,7 @@ public struct Page: Sendable {
         }
         layer = try data.fields(at: metadata.address("MAINLAYER"))
         main = try Self.pixels(data, layer, blank: false)
+        typography = TypographyIndex(data, before: Int(metadata["TOTALPATH"]) ?? 0)
         if metadata["TOTALPATH"] == "0" {
             paths = PathTable()
         } else {
@@ -91,7 +96,9 @@ public struct Page: Sendable {
         return order.filter(visible.contains)
     }
 
-    func edited(_ edit: Edit) throws -> (pixels: [UInt8], paths: PathTable, metadata: Fields) {
+    func edited(_ edit: Edit) throws -> (
+        pixels: [UInt8], paths: PathTable, metadata: Fields, styles: TypographyIndex
+    ) {
         guard try visibleLayers().contains("MAINLAYER"), metadata["IDTABLE"] == "0",
             metadata["RECOGNTYPE"] == "0", layer["LAYERVECTORGRAPH"] == "0",
             layer["LAYERPATH"] == "0", layer["LAYERRECOGN"] == "0"
@@ -101,12 +108,14 @@ public struct Page: Sendable {
         var updated = metadata
         var ink = main
         var table = paths
+        var styles = typography
         if edit.flattensInk {
             guard boxes.isEmpty else {
                 throw NoteError.unsupported(
                     "Ink edits are disabled on pages with native text boxes to protect their editability.")
             }
             table = PathTable()
+            styles.values.removeAll()
         }
         switch edit {
         case .replace(let id, let text):
@@ -124,6 +133,7 @@ public struct Page: Sendable {
             }
             try replacement.draw(on: &ink)
             table.records[id] = record
+            styles.values[id] = nil
         case .insert(let region, let text):
             guard region.isClear(in: ink), !boxes.contains(where: { $0.region.rect.intersects(region.rect) })
             else {
@@ -137,6 +147,48 @@ public struct Page: Sendable {
             table.records.append(record)
             updated["DISABLE"] = (boxes.map(\.region) + [region]).map { $0.tag + "|" }.joined()
             updated["PAGETEXTBOX"] = "1"
+        case .meeting(let oldID, let block):
+            let id = oldID ?? table.records.count
+            let region = block.region
+            if let oldID {
+                guard let old = boxes.first(where: { $0.id == oldID }),
+                    !boxes.contains(where: { $0.id != oldID && $0.region.rect.intersects(old.region.rect) }),
+                    !old.region.isClear(in: ink)
+                else { throw NoteError.invalid("This text box cannot be safely replaced.") }
+                old.region.clear(&ink)
+            }
+            guard region.isClear(in: ink),
+                !boxes.contains(where: { $0.id != oldID && $0.region.rect.intersects(region.rect) })
+            else {
+                throw NoteError.invalid(
+                    "This text would cover existing ink or another box. Shorten it or drag a narrower box on blank paper."
+                )
+            }
+            let record = try TextBox.make(
+                block.string, region: region, sequence: id + 1, paragraphSize: block.fontSize)
+            guard let check = TextBox(record: record, index: id), check.text == block.string,
+                check.region == region
+            else { throw NoteError.verification }
+            if oldID != nil { table.records[id] = record } else { table.records.append(record) }
+            block.paint(&ink)
+            styles.values[id] = block.typography
+            updated["DISABLE"] = (boxes.filter { $0.id != oldID }.map(\.region) + [region]).map {
+                $0.tag + "|"
+            }.joined()
+            updated["PAGETEXTBOX"] = "1"
+        case .removeMeeting(let id):
+            guard let old = boxes.first(where: { $0.id == id }), styles.values[id] != nil,
+                !boxes.contains(where: { $0.id != id && $0.region.rect.intersects(old.region.rect) })
+            else {
+                throw NoteError.unsupported(
+                    "Only InkRelay text blocks can be removed. Enter replacement text or cancel this edit.")
+            }
+            old.region.clear(&ink)
+            // Retire the rectangle without shifting indices in the path table.
+            styles.values[id] = nil
+            let active = boxes.filter { $0.id != id }
+            updated["DISABLE"] = active.isEmpty ? "none" : active.map { $0.region.tag + "|" }.joined()
+            updated["PAGETEXTBOX"] = active.isEmpty ? "0" : "1"
         case .erase(let source):
             guard !source.isClear(in: ink) else {
                 throw NoteError.invalid("The selection has no main-layer ink.")
@@ -157,7 +209,7 @@ public struct Page: Sendable {
         where updated.keys.contains(key) {
             updated[key] = "0"
         }
-        return (ink, table, updated)
+        return (ink, table, updated, styles)
     }
 }
 
@@ -168,7 +220,7 @@ public struct Notebook: Sendable {
     public static let limit = 256 << 20
     public let bytes: Data
     public let pageCount: Int
-    public private(set) var requiresExport = false
+    public internal(set) var requiresExport = false
     let footer: Fields
     let header: Fields
 
@@ -230,17 +282,25 @@ public struct Notebook: Sendable {
         var directory = footer
         layer["LAYERBITMAP"] = String(data.add(Canvas.encode(result.pixels)))
         meta["MAINLAYER"] = String(data.add(layer.bytes))
+        try result.styles.append(to: &data)
         meta["TOTALPATH"] = result.paths.records.isEmpty ? "0" : String(data.add(result.paths.bytes))
         directory["PAGE\(index+1)"] = String(data.add(meta.bytes))
         guard let dirty = UInt32(directory["DIRTY"]), dirty < UInt32.max else {
             throw NoteError.invalid("Invalid edit counter.")
         }
         directory["DIRTY"] = String(dirty + 1)
+        if isMeeting { data.add(Self.meetingMarker) }
         data.finish(directory)
         var updated = try Notebook(data)
-        updated.requiresExport = requiresExport || edit.needsCopy
+        switch edit {
+        case .meeting, .removeMeeting:
+            updated.requiresExport = requiresExport || !isMeeting
+        default:
+            updated.requiresExport = requiresExport || edit.needsCopy
+        }
         let check = try updated.page(index)
-        guard check.main == result.pixels, check.paths.records == result.paths.records,
+        guard check.typography.values == result.styles.values, check.main == result.pixels,
+            check.paths.records == result.paths.records,
             updated.pageCount == pageCount, check.metadata.bytes == meta.bytes
         else { throw NoteError.verification }
         return updated
@@ -252,6 +312,7 @@ public struct Notebook: Sendable {
         var copy = header
         copy["FILE_ID"] = "F" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
         directory["FILE_FEATURE"] = String(data.add(copy.bytes))
+        if isMeeting { data.add(Self.meetingMarker) }
         data.finish(directory)
         return try Notebook(data)
     }

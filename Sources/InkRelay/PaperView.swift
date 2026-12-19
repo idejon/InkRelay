@@ -16,14 +16,9 @@ struct PaperView: View {
                         Image(decorative: image, scale: 1).resizable().interpolation(.high)
                             .frame(width: 1920 * scale, height: 2560 * scale)
                             .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
-                        if model.tool == .text, let page = model.page {
-                            ForEach(page.boxes) { box in
-                                if model.boxID != box.id {
-                                    overlay(box.region.rect, scale, .lagoon, active: false)
-                                }
-                            }
+                        if model.tool != .text, let selection = model.selection {
+                            overlay(selection.rect, scale, .lagoon)
                         }
-                        if let selection = model.selection { overlay(selection.rect, scale, .lagoon) }
                         if let destination = model.destination { overlay(destination.rect, scale, .orange) }
                         if let drag { overlay(drag, 1, .lagoon) }
                     }
@@ -44,6 +39,12 @@ struct PaperView: View {
                                 model.select(start: point(value.startLocation), end: point(value.location))
                             }
                     )
+                    .overlay(alignment: .topLeading) {
+                        if let writing = model.writing {
+                            EditingBlock(writing: writing, scale: scale)
+                                .id(ObjectIdentifier(writing))
+                        }
+                    }
                     .padding(22)
                     .frame(minWidth: area.size.width, minHeight: area.size.height)
                 }
@@ -70,6 +71,23 @@ struct PaperView: View {
     }
 }
 
+private struct EditingBlock: View {
+    @ObservedObject var writing: WritingSession
+    let scale: CGFloat
+    var body: some View {
+        let box = writing.anchor
+        InlineWriter(session: writing, scale: scale)
+            .frame(width: CGFloat(box.width) * scale, height: CGFloat(writing.displayedHeight) * scale)
+            .background(.white)
+            .overlay(
+                RoundedRectangle(cornerRadius: 3).stroke(
+                    writing.overflows ? Color.orange : Color.lagoon, lineWidth: 1.5
+                ).allowsHitTesting(false)
+            )
+            .offset(x: CGFloat(box.x) * scale, y: CGFloat(box.y) * scale)
+    }
+}
+
 struct Inspector: View {
     @ObservedObject var model: Workspace
     var body: some View {
@@ -79,7 +97,7 @@ struct Inspector: View {
                 Text(model.tool.hint).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Divider()
                 switch model.tool {
-                case .text: textTools
+                case .text: EmptyView()
                 case .ink: inkTools
                 case .recognize: recognitionTools
                 }
@@ -103,40 +121,6 @@ struct Inspector: View {
             .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 7))
             .overlay(RoundedRectangle(cornerRadius: 7).stroke(.secondary.opacity(0.3)))
             .accessibilityLabel("Text draft")
-    }
-
-    @ViewBuilder var textTools: some View {
-        if model.selection != nil {
-            Text(model.boxID == nil ? "New line • experimental" : "Edit line").font(.headline)
-            field
-            Text("One line per box. Applying replaces the pixels inside its bounds.")
-                .font(.callout).foregroundStyle(.secondary)
-            Button(action: model.applyText) { Text("Apply Text").frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent).disabled(!model.hasDraft || model.draft.isEmpty)
-        } else if !model.draft.isEmpty {
-            Text("Click blank space for the transcript.").font(.headline)
-            field
-        } else {
-            Text("Text on this page").font(.headline)
-            if let page = model.page, !page.boxes.isEmpty {
-                ForEach(page.boxes) { box in
-                    Button {
-                        let p = CGPoint(x: box.region.rect.midX, y: box.region.rect.midY)
-                        model.select(start: p, end: p)
-                    } label: {
-                        HStack {
-                            Text(box.text).lineLimit(2).multilineTextAlignment(.leading)
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                        }.padding(10).background(
-                            .quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 7))
-                    }.buttonStyle(.plain)
-                }
-            } else {
-                Text("No active text boxes. Drag a wide, shallow rectangle on blank paper to create one.")
-                    .foregroundStyle(.secondary)
-            }
-        }
     }
 
     @ViewBuilder var recognitionTools: some View {

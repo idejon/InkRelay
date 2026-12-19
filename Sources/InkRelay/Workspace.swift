@@ -17,7 +17,7 @@ enum Tool: String, CaseIterable {
     }
     var hint: String {
         switch self {
-        case .text: "Click a text box, or click blank space to add a line."
+        case .text: "Click anywhere on blank paper to type. Drag to set a width."
         case .ink: "Drag around main-layer ink. Click a destination to move or copy."
         case .recognize: "Drag around handwriting to read it with Apple Vision."
         }
@@ -42,6 +42,9 @@ final class Workspace: ObservableObject {
     @Published var destination: Region?
     @Published var boxID: Int?
     @Published var draft = ""
+    @Published var writing: WritingSession?
+    @Published var formattingChanged = false
+    @Published var meeting = false
     @Published var message: String?
     @Published var status = "Ready"
     @Published var conflict = false
@@ -62,6 +65,7 @@ final class Workspace: ObservableObject {
     var canRedo: Bool { !redoStack.isEmpty }
     var copyOnly: Bool { snapshot?.copyOnly ?? false }
     var hasDraft: Bool {
+        if formattingChanged { return true }
         if let boxID { return draft != page?.boxes.first(where: { $0.id == boxID })?.text }
         return !draft.isEmpty
     }
@@ -93,6 +97,8 @@ final class Workspace: ObservableObject {
         guard discard() else { return }
         do {
             let doc = try Storage.read(url)
+            meeting = false
+            tool = .text
             source = url
             base = doc
             snapshot = Snapshot(note: doc)
@@ -104,6 +110,39 @@ final class Workspace: ObservableObject {
             revision += 1
             show(reload ? min(number, doc.pageCount - 1) : 0)
             if addToRecents { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
+        } catch { message = error.localizedDescription }
+    }
+
+    func newMeeting() {
+        guard discard() else { return }
+        do {
+            let fresh = try Notebook.newMeeting()
+            base = fresh
+            source = nil
+            meeting = true
+            snapshot = Snapshot(note: fresh)
+            undoStack = []
+            redoStack = []
+            tool = .text
+            conflict = false
+            status = "New meeting • click to type"
+            revision += 1
+            show(0)
+        } catch { message = error.localizedDescription }
+    }
+
+    func addPage() {
+        guard leaveDraft(), let before = snapshot else { return }
+        do {
+            let extended = try before.note.addingPage()
+            undoStack.append(before)
+            trimHistory()
+            redoStack = []
+            snapshot = Snapshot(note: extended, flattened: before.flattened)
+            revision += 1
+            tool = .text
+            show(extended.pageCount - 1)
+            status = "New page • click to type"
         } catch { message = error.localizedDescription }
     }
 
@@ -125,11 +164,15 @@ final class Workspace: ObservableObject {
         }
     }
     func leaveDraft() -> Bool {
-        !hasDraft
+        if writing != nil { return finishWriting() }
+        return !hasDraft
             || confirm(
                 "Discard this text draft?", "Apply the line first to keep it in your notebook.", "Discard")
     }
     func clear() {
+        writing?.update = nil
+        writing = nil
+        formattingChanged = false
         recognition?.cancel()
         reading = false
         selection = nil
@@ -157,26 +200,28 @@ final class Workspace: ObservableObject {
                 destination = try Region(x, y, selection.width, selection.height)
                 return
             }
-            if tool == .text, click, let box = page?.boxes.first(where: { $0.region.rect.contains(start) }) {
-                if boxID == box.id { return }
-                guard leaveDraft() else { return }
+            if tool == .text {
+                let transcript = recognizedLine ? draft : ""
+                guard recognizedLine || leaveDraft() else { return }
                 clear()
-                selection = box.region
-                boxID = box.id
-                draft = box.text
+                if let page, let box = page.boxes.first(where: { $0.region.rect.contains(start) }),
+                    transcript.isEmpty
+                {
+                    beginWriting(box.region, text: box.text, box: box, point: start)
+                    return
+                }
+                let left = min(Canvas.width - 128, Int(rect.minX))
+                let top = min(Canvas.height - 100, Int(rect.minY))
+                let available = Canvas.width - left
+                let width =
+                    click || rect.width < 64 ? max(128, available - 32) : min(available, Int(rect.width))
+                let anchor = try Region(left, top, width, 84)
+                beginWriting(anchor, text: transcript)
                 return
             }
-            guard !click || tool == .text else { return }
-            let keep = recognizedLine && tool == .text
-            if !keep && !leaveDraft() { return }
-            let prior = keep ? draft : ""
+            guard !click, leaveDraft() else { return }
             clear()
-            if click {
-                selection = try Region(x, min(Canvas.height - 64, y), min(1100, Canvas.width - x), 64)
-            } else {
-                selection = try Region(Int(rect.minX), Int(rect.minY), Int(rect.width), Int(rect.height))
-            }
-            draft = prior
+            selection = try Region(Int(rect.minX), Int(rect.minY), Int(rect.width), Int(rect.height))
             if tool == .recognize { recognize() }
         } catch { message = error.localizedDescription }
     }
@@ -251,18 +296,19 @@ final class Workspace: ObservableObject {
         status = "Click blank space to place the transcript"
     }
     func apply(_ edit: Edit) {
-        guard let before = snapshot else { return }
-        do {
-            let note = try before.note.applying(edit, to: number)
-            undoStack.append(before)
-            trimHistory()
-            redoStack = []
-            snapshot = Snapshot(
-                note: note,
-                flattened: before.flattened || edit.flattensInk)
-            refresh()
-        } catch { message = error.localizedDescription }
+        do { try commit(edit) } catch { message = error.localizedDescription }
     }
+
+    private func commit(_ edit: Edit) throws {
+        guard let before = snapshot else { return }
+        let note = try before.note.applying(edit, to: number)
+        undoStack.append(before)
+        trimHistory()
+        redoStack = []
+        snapshot = Snapshot(note: note, flattened: before.flattened || edit.flattensInk)
+        refresh()
+    }
+
     private func trimHistory() {
         while undoStack.count > 1
             && (undoStack.count > 15 || undoStack.reduce(0, { $0 + $1.note.bytes.count }) > 192 << 20)
@@ -285,15 +331,70 @@ final class Workspace: ObservableObject {
     private func refresh() {
         revision += 1
         status = changed ? "Unsaved changes" : "Watching local file"
-        show(number)
+        show(min(number, count - 1))
     }
-    func applyText() {
-        guard let selection else { return }
-        if let boxID { apply(.replace(box: boxID, text: draft)) } else { apply(.insert(selection, draft)) }
+    private func beginWriting(_ area: Region, text: String, box: TextBox? = nil, point: CGPoint? = nil) {
+        selection = area
+        boxID = box?.id
+        draft = text
+        let session = WritingSession(
+            anchor: area, text: text, size: (box?.size ?? 56) / 4,
+            styles: box.flatMap { page?.styles(for: $0.id) }, position: point)
+        writing = session
+        session.update = { [weak self, weak session] string in
+            guard let self, let session, self.writing === session else { return }
+            self.draft = string
+            self.formattingChanged = session.changed && session.styled
+        }
+        session.finish = { [weak self] in _ = self?.finishWriting() }
+        session.cancel = { [weak self] in self?.cancelWriting() }
     }
 
+    func cancelWriting() {
+        if !hasDraft
+            || confirm("Discard these edits?", "This leaves the rest of your page unchanged.", "Discard")
+        {
+            clear()
+        }
+    }
+
+    @discardableResult
+    func finishWriting() -> Bool {
+        guard let session = writing else { return !hasDraft }
+        if !hasDraft {
+            clear()
+            return true
+        }
+        do {
+            if let boxID, draft.isEmpty {
+                try commit(.removeMeeting(box: boxID))
+                return true
+            }
+            if let boxID, !session.styled, session.styleData == nil, !draft.contains("\n"),
+                (try? commit(.replace(box: boxID, text: draft))) != nil
+            {
+                return true
+            }
+            let attributed =
+                session.content.string == draft
+                ? session.content : NSAttributedString(string: draft, attributes: session.current.attributes)
+            let block = try MeetingLayout.render(attributed, at: session.anchor)
+            try commit(.meeting(box: boxID, text: block))
+            return writing == nil
+        } catch {
+            message = error.localizedDescription
+            return false
+        }
+    }
+    func applyText() { finishWriting() }
+
     func save() {
-        guard let snapshot, let source, let base, changed, !hasDraft else { return }
+        guard finishWriting(), let snapshot else { return }
+        if meeting {
+            export()
+            return
+        }
+        guard let source, let base, changed else { return }
         if snapshot.copyOnly || conflict {
             export()
             return
@@ -318,7 +419,7 @@ final class Workspace: ObservableObject {
         }
     }
     func export() {
-        guard let snapshot, !hasDraft else { return }
+        guard finishWriting(), let snapshot else { return }
         if snapshot.flattened
             && !confirm(
                 "Export a flattened copy?",
@@ -330,7 +431,8 @@ final class Workspace: ObservableObject {
         let panel = NSSavePanel()
         guard prepareFolder(for: panel) else { return }
         panel.nameFieldStringValue =
-            (source?.deletingPathExtension().lastPathComponent ?? "Notebook") + " – Edited.note"
+            source.map { $0.deletingPathExtension().lastPathComponent + " – Edited.note" }
+            ?? "Meeting notes.note"
         panel.message = "Choose a new filename. This creates a separate notebook with a new ID."
         if panel.runModal() == .OK, let url = panel.url {
             do {
@@ -338,7 +440,19 @@ final class Workspace: ObservableObject {
                     throw NoteError.invalid("Use the .note extension.")
                 }
                 try Storage.export(snapshot.note, to: url)
-                status = "Exported a copy • original unchanged"
+                if meeting {
+                    let saved = try Storage.read(url)
+                    self.base = saved
+                    self.source = url
+                    self.snapshot = Snapshot(note: saved)
+                    observedDate = date(url)
+                    meeting = false
+                    undoStack = []
+                    redoStack = []
+                    status = "Meeting saved"
+                } else {
+                    status = "Exported a copy • original unchanged"
+                }
             } catch { message = error.localizedDescription }
         }
     }

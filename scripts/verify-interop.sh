@@ -8,3 +8,6 @@ trap 'rm -rf "$scratch"' EXIT
 export INKRELAY_FIXTURE="$scratch/fixture.note"
 swift test -c release --filter testTextRoundTripPreservesReferences "$@"
 PYTHONPATH="$SNFORMAT_ROOT" python3 -m snformat verify "$INKRELAY_FIXTURE"
+export INKRELAY_MEETING="$scratch/meeting.note"
+swift test -c release --filter testClickTypeCommitAndReopen "$@"
+PYTHONPATH="$SNFORMAT_ROOT" python3 -m snformat verify "$INKRELAY_MEETING"

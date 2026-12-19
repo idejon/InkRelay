@@ -70,22 +70,45 @@ final class WorkspaceTests: XCTestCase {
 
     @MainActor
     func testPreview() async throws {
-        try temporaryDocument { editor, _, url in
-            for (y, text) in [
-                (230, "Release planning"), (710, "01    Verify the Mac build"),
-                (870, "02    Check the restore flow"), (1030, "03    Tag a preview release"),
-                (1410, "Next review"), (1590, "Thursday, 10 AM   /   Engineering"),
-            ] {
-                editor.apply(.insert(try Region(170, y, 1500, y == 230 ? 130 : 74), text))
+        let preview = Workspace()
+        preview.newMeeting()
+        let point = CGPoint(x: 134, y: 148)
+        preview.select(start: point, end: point)
+        let session = try XCTUnwrap(preview.writing)
+        let notes = """
+            Platform review
+            Thursday, 10 AM   /   Engineering
+
+            We agreed to roll out the new dashboard in stages and keep the existing reports available through Friday.
+
+            Decisions
+            • Start with a small group of reviewers
+            • Keep alerts on during the pilot and check response times before expanding access
+            • Review feedback at the next stand-up
+
+            Next steps
+            1. Confirm the release window
+            2. Share the rollback procedure
+
+            Action items
+            ☑ Update the runbook
+            ☐ Schedule the follow-up
+            """
+        session.view.insertText(notes, replacementRange: session.view.selectedRange())
+        for heading in ["Platform review", "Decisions", "Next steps", "Action items"] {
+            session.view.setSelectedRange((notes as NSString).range(of: heading))
+            session.change {
+                $0.bold = true
+                $0.size = heading == "Platform review" ? 24 : 17
             }
-            try XCTUnwrap(editor.snapshot).note.bytes.write(to: url, options: .atomic)
-            let preview = Workspace()
-            preview.open(url, addToRecents: false)
-            let point = CGPoint(x: 300, y: 445)
-            preview.select(start: point, end: point)
-            XCTAssertNotNil(preview.image)
-            guard let path = ProcessInfo.processInfo.environment["INKRELAY_PREVIEW"] else { return }
-            preview.draft = "Publish the v0.1 release notes"
+        }
+        XCTAssertTrue(preview.finishWriting(), preview.message ?? "")
+        preview.select(start: point, end: point)
+        let editing = try XCTUnwrap(preview.writing)
+        let selection = (notes as NSString).range(of: "small group of reviewers")
+        XCTAssertNotNil(preview.image)
+        guard let path = ProcessInfo.processInfo.environment["INKRELAY_PREVIEW"] else { return }
+        do {
             let host = NSHostingView(
                 rootView: Editor(model: preview).frame(width: 1220, height: 830).environment(
                     \.colorScheme, .light))
@@ -94,7 +117,17 @@ final class WorkspaceTests: XCTestCase {
                 contentRect: host.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
             window.contentView = host
             host.layoutSubtreeIfNeeded()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertTrue(window.firstResponder === editing.view)
+            editing.view.setSelectedRange(selection)
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertEqual(editing.current.size, 14)
+            XCTAssertEqual(editing.list, .bullets)
+            let live = try XCTUnwrap(editing.view.layoutManager)
+            let container = try XCTUnwrap(editing.view.textContainer)
+            XCTAssertLessThanOrEqual(
+                live.usedRect(for: container).maxY + MeetingLayout.inset,
+                CGFloat(editing.displayedHeight) / MeetingLayout.density)
             let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: bitmap)
             try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(

@@ -6,7 +6,7 @@ public struct TextBox: Identifiable, Sendable {
     public let id: Int
     public let region: Region
     public let text: String
-    let size: Double
+    public let size: Double
     private let prefix: Data
     private let suffix: Data
     private let fields: [String]
@@ -47,8 +47,10 @@ public struct TextBox: Identifiable, Sendable {
 
     /// Experimental new-record path. Both display and digitizer coordinates are
     /// stored, with an inverted axis in the digitizer frame.
-    static func make(_ text: String, region r: Region, sequence: Int) throws -> Data {
-        guard (44...180).contains(r.height), r.width >= 64 else {
+    static func make(_ text: String, region r: Region, sequence: Int, paragraphSize: Int? = nil) throws
+        -> Data
+    {
+        guard paragraphSize != nil || (44...180).contains(r.height), r.width >= 64 else {
             throw NoteError.invalid("Use a single line 44–180 pixels tall and at least 64 pixels wide.")
         }
         var header = Data(count: 479)
@@ -80,11 +82,13 @@ public struct TextBox: Identifiable, Sendable {
         }
         let token =
             String(Int(Date().timeIntervalSince1970 * 1000)) + String(Int.random(in: 1_000_000...9_999_999))
+        let fontSize = paragraphSize ?? Int(Double(r.height) * 0.74)
+        let lineHeight = paragraphSize.map { Int(Double($0) * 1.3) } ?? (r.height - 2)
         let values = [
             "0", "0", "0", token, r.tag, r.tag, "none", "none", "none", "0",
-            "\(Int(Double(r.height)*0.74)).000000", "/system/fonts/DroidSansFallbackFull.ttf",
+            "\(fontSize).000000", "/system/fonts/DroidSansFallbackFull.ttf",
             text, "0,0,0,0.000000,0.000000,1.000000,0,1,0,0,0,0,0,3,0,255,255,0,",
-            String(r.height - 2), "1", "1", "0", "none", "",
+            String(lineHeight), "1", "1", "0", "none", "",
         ]
         header.add(Data(values.map { Data($0.utf8).base64EncodedString() }.joined(separator: ",").utf8))
         header.add(Data("none".utf8))

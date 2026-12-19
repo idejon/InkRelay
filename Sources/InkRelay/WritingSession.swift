@@ -1,0 +1,250 @@
+import MantaKit
+import SwiftUI
+
+final class MeetingView: NSTextView {
+    weak var session: WritingSession?
+    override func insertNewline(_ sender: Any?) {
+        if session?.continueList() != true { super.insertNewline(sender) }
+    }
+    override func insertTab(_ sender: Any?) { session?.lines(.indent) }
+    override func insertBacktab(_ sender: Any?) { session?.lines(.outdent) }
+    override func cancelOperation(_ sender: Any?) { session?.cancel?() }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.contains(.command), !event.modifierFlags.contains(.option) {
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "b": session?.change { $0.bold.toggle() }
+            case "i": session?.change { $0.italic.toggle() }
+            case "u": session?.change { $0.underline.toggle() }
+            case "\r": session?.finish?()
+            default: return super.performKeyEquivalent(with: event)
+            }
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+    override func paste(_ sender: Any?) { pasteAsPlainText(sender) }
+}
+
+@MainActor
+final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
+    private let storage: NSTextStorage
+    let view: MeetingView
+    let anchor: Region
+    let original: NSAttributedString
+    let styleData: Data?
+    let position: CGPoint?
+    var update: ((String) -> Void)?
+    var cancel: (() -> Void)?
+    var finish: (() -> Void)?
+    @Published var current: TypeRun
+    @Published var list: ListKind?
+    @Published var height: Int
+    private(set) var styled = false
+    private var focused = false
+    var content: NSAttributedString { view.attributedString() }
+    var changed: Bool { !content.isEqual(to: original) }
+    var overflows: Bool { height > Canvas.height - anchor.y }
+    var displayedHeight: Int { min(Canvas.height - anchor.y, max(height, anchor.height)) }
+
+    init(anchor: Region, text: String, size: Double = 14, styles: Data? = nil, position: CGPoint? = nil) {
+        self.anchor = anchor
+        self.position = position
+        styleData = styles
+        original = TypeRun.restore(text, size: size, style: styles)
+        let defaults = TypeRun.body(size: size)
+        current = defaults
+        let width = CGFloat(anchor.width) / MeetingLayout.density
+        height = MeetingLayout.height(original, width: anchor.width)
+        let layout = MeetingLayout.layout(original, width: width)
+        storage = layout.0
+        view = MeetingView(
+            frame: NSRect(x: 0, y: 0, width: width, height: CGFloat(anchor.height) / 4),
+            textContainer: layout.2)
+        super.init()
+        view.session = self
+        view.appearance = NSAppearance(named: .aqua)
+        view.textContainerInset = NSSize(width: MeetingLayout.inset, height: MeetingLayout.inset)
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainer?.widthTracksTextView = false
+        view.textContainer?.heightTracksTextView = false
+        view.textContainer?.containerSize = NSSize(width: width - 4, height: 100000)
+        view.minSize = NSSize(width: width, height: 1)
+        view.maxSize = NSSize(width: width, height: 100000)
+        view.isVerticallyResizable = true
+        view.isHorizontallyResizable = false
+        view.isRichText = true
+        view.importsGraphics = false
+        view.isAutomaticQuoteSubstitutionEnabled = false
+        view.isAutomaticDashSubstitutionEnabled = false
+        view.isAutomaticLinkDetectionEnabled = false
+        view.isAutomaticTextReplacementEnabled = false
+        view.isAutomaticSpellingCorrectionEnabled = false
+        view.isContinuousSpellCheckingEnabled = true
+        view.isAutomaticTextCompletionEnabled = false
+        view.isAutomaticDataDetectionEnabled = false
+        view.drawsBackground = false
+        view.allowsUndo = true
+        view.insertionPointColor = NSColor.systemTeal
+        view.setSelectedRange(NSRange(location: original.length, length: 0))
+        if original.length == 0 { view.typingAttributes = defaults.attributes }
+        view.delegate = self
+        syncSelection()
+    }
+
+    func focus() {
+        guard let window = view.window, !focused else { return }
+        focused = true
+        window.makeFirstResponder(view)
+        if let position {
+            let p = CGPoint(x: (position.x - CGFloat(anchor.x)) / 4, y: (position.y - CGFloat(anchor.y)) / 4)
+            let index = view.characterIndexForInsertion(at: p)
+            view.setSelectedRange(NSRange(location: min(index, content.length), length: 0))
+        }
+        syncSelection()
+    }
+
+    func textViewDidChangeSelection(_ notification: Notification) { syncSelection() }
+    func textDidChange(_ notification: Notification) { didEdit() }
+    private func didEdit() {
+        MeetingLayout.indentContinuations(storage)
+        let value = content
+        let h = MeetingLayout.height(value, width: anchor.width)
+        if height != h { height = h }
+        syncSelection()
+        update?(value.string)
+    }
+    private func syncSelection() {
+        let range = view.selectedRange()
+        guard range.location != NSNotFound, range.location <= content.length else { return }
+        let style =
+            range.length > 0
+            ? TypeRun(content.attributes(at: range.location, effectiveRange: nil))
+            : TypeRun(view.typingAttributes)
+        if current != style { current = style }
+        let string = view.string as NSString
+        let line = string.paragraphRange(for: NSRange(location: range.location, length: 0))
+        let kind = MeetingLine(string.substring(with: line)).kind
+        if list != kind { list = kind }
+    }
+
+    func change(paragraph: Bool = false, _ mutation: (inout TypeRun) -> Void) {
+        let selection = view.selectedRange()
+        let range = paragraph ? (view.string as NSString).paragraphRange(for: selection) : selection
+        var typing = TypeRun(view.typingAttributes)
+        mutation(&typing)
+        styled = true
+        if range.length > 0 {
+            let fragment = NSMutableAttributedString(
+                attributedString: content.attributedSubstring(from: range))
+            let snapshot = NSAttributedString(attributedString: fragment)
+            snapshot.enumerateAttributes(in: NSRange(location: 0, length: snapshot.length)) { attrs, r, _ in
+                var style = TypeRun(attrs)
+                mutation(&style)
+                fragment.setAttributes(style.attributes, range: r)
+            }
+            replace(range, with: fragment, select: selection)
+        }
+        if selection.length == 0 { view.typingAttributes = typing.attributes }
+        view.window?.makeFirstResponder(view)
+        syncSelection()
+    }
+
+    private func replace(_ range: NSRange, with value: NSAttributedString, select selection: NSRange) {
+        view.breakUndoCoalescing()
+        // insertText can normalize pasted font sizes to the surrounding text.
+        guard let storage = view.textStorage,
+            view.shouldChangeText(in: range, replacementString: value.string)
+        else { return }
+        storage.replaceCharacters(in: range, with: value)
+        view.didChangeText()
+        if NSMaxRange(selection) <= content.length { view.setSelectedRange(selection) }
+        view.window?.makeFirstResponder(view)
+        didEdit()
+    }
+
+    func lines(_ change: LineChange) {
+        let selection = view.selectedRange()
+        let full = view.string as NSString
+        let range = full.paragraphRange(for: selection)
+        let snippet = content.attributedSubstring(from: range)
+        let text = snippet.string as NSString
+        var starts = [NSRange]()
+        var cursor = 0
+        repeat {
+            let paragraph = text.paragraphRange(for: NSRange(location: cursor, length: 0))
+            starts.append(paragraph)
+            cursor = NSMaxRange(paragraph)
+        } while cursor < text.length
+        let items = starts.map { MeetingLine(text.substring(with: $0)) }
+        var remove = false
+        if case .list(let kind) = change { remove = items.allSatisfy { $0.kind == kind } }
+        let edited = NSMutableAttributedString(attributedString: snippet)
+        for i in starts.indices.reversed() {
+            let line = items[i]
+            let start = starts[i].location
+            let attrs =
+                start < snippet.length
+                ? snippet.attributes(at: start, effectiveRange: nil) : view.typingAttributes
+            let prefix = change.prefix(for: line, index: i, remove: remove)
+            let marker = NSAttributedString(string: prefix, attributes: attrs)
+            edited.replaceCharacters(
+                in: NSRange(location: start, length: (line.indent + line.marker).utf16.count), with: marker)
+        }
+        let next: NSRange
+        if selection.length == 0 {
+            let adjustment = edited.length - range.length
+            let prefix = change.prefix(for: items[0], index: 0, remove: remove).utf16.count
+            next = NSRange(location: max(range.location + prefix, selection.location + adjustment), length: 0)
+        } else {
+            next = NSRange(location: range.location, length: edited.length)
+        }
+        replace(range, with: edited, select: next)
+    }
+
+    func continueList() -> Bool {
+        let selected = view.selectedRange()
+        guard selected.length == 0 else { return false }
+        let text = view.string as NSString
+        let range = text.paragraphRange(for: selected)
+        let line = MeetingLine(text.substring(with: range).trimmingCharacters(in: .newlines))
+        guard let addition = line.continuation else { return false }
+        let target =
+            addition.isEmpty
+            ? NSRange(location: range.location, length: (line.indent + line.marker).utf16.count) : selected
+        view.insertText(addition, replacementRange: target)
+        return true
+    }
+}
+
+/// A fixed logical width keeps line wraps stable when zooming the page.
+private final class TypingHost: NSView {
+    let scroll = NSScrollView()
+    var scale: CGFloat = 1
+    override var isFlipped: Bool { true }
+    override func layout() {
+        super.layout()
+        scroll.frame = CGRect(origin: .zero, size: bounds.size)
+        scroll.bounds.size = CGSize(width: bounds.width / scale, height: bounds.height / scale)
+    }
+}
+
+struct InlineWriter: NSViewRepresentable {
+    let session: WritingSession
+    let scale: CGFloat
+    func makeNSView(context: Context) -> NSView {
+        let host = TypingHost()
+        host.scroll.drawsBackground = false
+        host.scroll.borderType = .noBorder
+        host.scroll.hasHorizontalScroller = false
+        host.scroll.hasVerticalScroller = false
+        host.addSubview(host.scroll)
+        host.scroll.documentView = session.view
+        return host
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {
+        guard let host = nsView as? TypingHost else { return }
+        host.scale = scale * MeetingLayout.density
+        host.needsLayout = true
+        DispatchQueue.main.async { [weak session] in session?.focus() }
+    }
+}

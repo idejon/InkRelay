@@ -7,11 +7,11 @@
 
 Edit a Supernote Manta notebook on a Mac, then pick up the pen again on the tablet.
 
-InkRelay reads native `.note` files. When you change a line of typed text, it updates both the editable text record and the pixels the tablet displays. The SwiftUI app runs locally. Supernote Partner handles file transport if you use a synced folder.
+InkRelay reads native `.note` files. Click on a page to type meeting notes, format a heading or turn selected paragraphs into a list. InkRelay updates both the text record and the pixels the tablet displays. The SwiftUI app runs locally. Supernote Partner handles file transport if you use a synced folder.
 
 **Developer preview.** Start with a duplicate of a standard Manta notebook. This build targets N5 portrait pages in file format `20260016`. Unknown formats are rejected. Always keep a backup outside the sync folder.
 
-![InkRelay editing a synthetic release planning notebook on macOS](docs/editor.png)
+![InkRelay editing synthetic meeting notes on macOS](docs/editor.png)
 
 ## Build and run
 
@@ -27,18 +27,29 @@ open .build/InkRelay.app
 
 The script generates the icon and signs the local build ad hoc. There is no Developer ID or notarization requirement to compile the project locally.
 
+## Take meeting notes
+
+1. Choose **New Meeting** (⌘N), or open a duplicate notebook and choose **Text**.
+2. Click blank paper to start typing. Drag across blank paper to set the width of a block. Text wraps as you type. Click an existing block to place the cursor and drag across words to select them.
+3. Use the toolbar to style a selection or change what you type next. It includes headings, font, size, grayscale ink, bold (⌘B), italic (⌘I), underline (⌘U), strikethrough and alignment.
+4. Choose bullets, numbers or a checklist. **Return** continues the list. Press **Return** on an empty item to end it. Use **Tab** and **Shift-Tab** to indent and outdent. Use the checkmark button to toggle a task.
+5. Click **Done** (⌘Return) to apply the block. Click elsewhere to start another. To remove an InkRelay block, delete all its text and click **Done**. **Add Page** (⇧⌘N) adds a blank page. Text does not flow across pages automatically.
+6. Press **⌘S** to save. You can update a meeting created and last written by InkRelay, with a local backup. Adding pages or formatted blocks to an imported notebook requires **Save Copy**. **Done** alone does not write to disk.
+
+**Device testing** covers single-line replacement in an existing box. New notebooks, multiline boxes and added pages still need Manta testing. A tablet rewrite may discard Mac formatting or change wrapping. Keep a separate Mac copy of important work.
+
 ## Try a round trip
 
-On the first **Open Notebook** or **Export Copy**, InkRelay explains why it needs access before looking inside Supernote Partner’s protected container.
+On the first open or save dialog, InkRelay explains why it needs access before looking inside Supernote Partner’s protected container.
 
 - **Use Note Folder** lets InkRelay locate the current user’s folder under `~/Library/Containers/com.ratta.supernote/Data/Library/Application Support/com.ratta.supernote/<account>/Supernote/Note`. macOS may show its own permission dialog. If automatic discovery fails or multiple accounts match, choose the **Note** folder inside **Supernote**. You can drag it from Finder into the picker.
 - **Individual Files Only** skips automatic discovery. **Cancel** dismisses the request without saving a new preference.
 - **File → Choose Supernote Folder…** remembers a specific folder on this Mac. **File → Forget Supernote Folder** clears the remembered location and switches to individual files. macOS controls access separately and may ask again, especially after an app update.
 
-**Save** still updates only the open file. Selecting a folder does not change any notebooks.
+Selecting a folder does not change any notebooks.
 
 1. Duplicate a disposable notebook on the Manta. Put a short text box on the main layer away from handwriting. Close it and let sync finish.
-2. Open the downloaded duplicate in InkRelay. Click the outlined box, change the line in the inspector and choose **Apply Text**. Check the page before saving.
+2. Open the downloaded duplicate in InkRelay. Click the text, change the line without formatting it and choose **Done**. Check the page before saving.
 3. **Save** backs up the original and replaces the local file. **Export Copy** creates a separate notebook with a fresh active file ID. Export keeps the original open.
 4. Wait for Partner to finish transferring the file. On the Manta, check the visible line and tap into the box. Type a few more words. Close the notebook and sync again.
 5. When the local file changes, InkRelay reloads a clean document. If you have a draft or applied edits, you can export them or reload the external version.
@@ -49,10 +60,10 @@ Use one writer at a time. InkRelay cannot see pending remote edits, merge confli
 
 | Tool | Behavior | Limits |
 | --- | --- | --- |
-| Text | Edit an existing main-layer text box and keep other path records intact | One line within its existing bounds. The rectangle is repainted. Ink underneath can be lost. |
-| New line | Click blank space or drag a shallow rectangle, then type | Experimental, export only. Use a box 44–180 device pixels high. |
+| Plain text | Edit an existing main-layer text box and keep other path records intact | In-place replacement is limited to one line within the original bounds. The rectangle is repainted. Ink underneath can be lost. |
+| Meetings | Type paragraphs, lists and individual sentences in separate blocks | Experimental. Blocks must fit the page and avoid other main-layer content. Paste inserts plain text. |
 | Ink | Drag a rectangle, then erase or click a destination to move or duplicate | Main-layer pixels only. Export flattens stroke history on edited pages. Pages with native text boxes are protected. |
-| Recognize | Select handwriting, review Apple Vision's transcription, then copy or place it on blank paper | Experimental. Recognition depends on local Vision support and handwriting quality. Placing a new line requires export. |
+| Recognize | Select handwriting, review Apple Vision's transcription, then copy or place it on blank paper | Experimental. Recognition depends on local Vision support and handwriting quality. Placing text in imported notebooks requires export. |
 | Review | Browse thumbnails, zoom, undo and redo applied changes | Standard portrait pages with built-in RLE backgrounds. No PDF, custom PNG template, or real-time recognition support. |
 
 The file limit is 256 MiB. There is no Notability conversion, cloud login, network client, or telemetry in the app.

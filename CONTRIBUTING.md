@@ -33,7 +33,7 @@ python3 -m pip install numpy==2.2.6
 SNFORMAT_ROOT="$PWD/.build/supernote-editor" ./scripts/verify-interop.sh
 ```
 
-The script writes a synthetic notebook in a temporary directory, checks it with `python3 -m snformat verify` and cleans up. It does not send files to a server.
+The script writes synthetic single-line and multipage meeting notebooks in a temporary directory, checks them with `python3 -m snformat verify` and cleans up. It does not send files to a server.
 
 ## Device checks
 
@@ -43,6 +43,6 @@ Use a new, disposable notebook with two or more portrait pages. Put an existing,
 INKRELAY_SAMPLE="/path/to/duplicate.note" INKRELAY_BOX=0 swift test -c release --filter testLocalNotebook
 ```
 
-For a format change, include the expected visible result, which metadata changed, a regression test and any device checks performed. Verify both the page image and the text in edit mode. Check an untouched page and stroke erasing. Keep experimental writers export-only until device results are reproducible.
+For a format change, include the expected visible result, which metadata changed, a regression test and any device checks performed. Verify both the page image and the text in edit mode. Check an untouched page and stroke erasing. Keep experimental changes to imported notebooks export-only until device results are reproducible.
 
 Do not commit personal notebooks, OCR transcripts, local paths or screenshots of private data. Describe file issues with synthetic inputs and the format version. Contributions are licensed under Apache 2.0.
