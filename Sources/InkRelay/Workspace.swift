@@ -83,6 +83,7 @@ final class Workspace: ObservableObject {
     }
     func choose() {
         let panel = NSOpenPanel()
+        if let folder = NotebookDirectory.resolve(for: source) { panel.directoryURL = folder }
         panel.allowedContentTypes = [UTType(filenameExtension: "note") ?? .data]
         panel.allowsMultipleSelection = false
         if panel.runModal() == .OK, let url = panel.url { open(url) }
@@ -326,6 +327,7 @@ final class Workspace: ObservableObject {
             return
         }
         let panel = NSSavePanel()
+        if let folder = NotebookDirectory.resolve(for: source) { panel.directoryURL = folder }
         panel.nameFieldStringValue =
             (source?.deletingPathExtension().lastPathComponent ?? "Notebook") + " – Edited.note"
         panel.message = "Choose a new filename. This creates a separate notebook with a new ID."
