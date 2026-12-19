@@ -55,7 +55,7 @@ struct Editor: View {
             Button(action: model.redo) { Image(systemName: "arrow.uturn.forward") }
                 .disabled(!model.canRedo).help("Redo applied edit")
             Spacer()
-            Picker("Tool", selection: Binding(get: { model.tool }, set: model.switchTo)) {
+            Picker("Tool", selection: Binding(get: { model.tool }, set: { value in model.switchTo(value) })) {
                 ForEach(Tool.allCases, id: \.self) { tool in
                     Label(tool.rawValue, systemImage: tool.icon).tag(tool)
                 }
