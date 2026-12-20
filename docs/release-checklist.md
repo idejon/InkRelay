@@ -2,9 +2,18 @@
 
 A reliable meeting should survive a Mac save, a Manta edit and a return trip through Partner. Use disposable notebooks and keep independent backups outside the sync folder. Record the app commit, macOS version, Partner version, firmware, file format and result for each run. Keep personal notes out of issues and CI.
 
+## Device results
+
+The first device test covered single-line replacement. On December 20, 2026, InkRelay 0.6.0 (a934830) also passed a three-page continuation check on a Manta (N5, file format `20260016`, macOS 27.3). Partner and firmware versions were not recorded.
+
+- The Mac created a meeting with 60 numbered items on white pages. On the Manta, the tester changed the status in item 42 and drew a star below item 60.
+- The returned file contained the expected text change and all 60 numbers in order. The notebook ID, page IDs, backgrounds and page dimensions matched the original.
+- On a disposable copy, a manual save changed item 43 and an autosave changed item 58. Reopening confirmed both Mac edits and the Manta edit. Both non-text path records on page three matched byte for byte. Pixels outside the text regions were unchanged. The independent verifier accepted the returned and resaved files.
+- The Manta reflowed page two and removed the optional Mac style data on pages two and three. Page one rendered identically. This check did not cover individual stroke erasing after the second Mac save.
+
 ## Verify on a physical Manta
 
-Only the single-line replacement has completed a documented device round trip. Repeat the following on the release candidate. Wait for sync to finish after each handoff.
+Repeat the following on the release candidate. Wait for sync to finish after each handoff.
 
 - [ ] Create a meeting on the Mac with a heading, a wrapped paragraph, nested bullets, a numbered list and accented text. On the tablet, check the displayed text, edit the middle of a list, add ink and sync back. Reopen and edit again on the Mac. Check line breaks, word order and text placement in both viewing and editing modes.
 - [ ] Start on the tablet with handwriting and a text block. Move, resize and edit the text on the Mac. Verify untouched strokes remain individually erasable on the Manta. Check for hidden or duplicate text after reopening.
@@ -18,6 +27,7 @@ Only the single-line replacement has completed a documented device round trip. R
 - [x] Recover an untitled meeting, a formatted draft and an overflowing block into separate documents. Retain the warning for flattened ink.
 - [x] Verify a failed backup leaves the source intact. Detect a same-timestamp file replacement with an unsaved draft.
 - [x] Find live typed text across pages, skip retired entries and verify selection after a Unicode match.
+- [x] Re-edit multiline text after a simulated device rewrite removes Mac style data. Check the surrounding ink and opaque path records after autosave.
 - [x] Check automatic continuation, keyboard focus after Return, Unicode line breaks, numbering after repeated saves, opt-out, undo, redo and draft recovery.
 - [x] Verify an in-place update with unchanged size and modification time on reactivation, both with and without a local edit.
 

@@ -210,4 +210,53 @@ final class ContinuationTests: XCTestCase {
         let pages = try (0..<note.pageCount).map { try XCTUnwrap(note.page($0).boxes.first?.text) }
         XCTAssertEqual(pages.joined(separator: "\n"), expected.joined(separator: "\n"))
     }
+
+    @MainActor
+    func testDeviceRewriteWithoutMacStylesPreservesInkOnAutosave() async throws {
+        // Model a Manta rewriting TOTALPATH with text and two opaque records.
+        // All bytes are synthetic. The fixture also has ink above the text.
+        let text = NSAttributedString(
+            string: "42. Done\n43. Review", attributes: TypeRun.body().attributes)
+        let block = try MeetingLayout.render(text, at: Region(112, 300, 1696, 100))
+        let note = try Fixture.make().applying(.meeting(box: nil, text: block), to: 0)
+        let first = try note.page(0)
+        var paths = first.paths
+        let ink = [Data([1, 2, 3]), Data([4, 5, 6])]
+        paths.records.append(contentsOf: ink)
+        var data = note.bytes
+        var metadata = first.metadata
+        var footer = note.footer
+        metadata["TOTALPATH"] = String(data.add(paths.bytes))
+        footer["PAGE1"] = String(data.add(metadata.bytes))
+        data.finish(footer)
+        let returned = try Notebook(data)
+        let before = try returned.page(0)
+        XCTAssertNil(before.styles(for: 0))
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("Returned.note")
+        try data.write(to: url)
+        let w = Workspace(
+            defaults: try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)),
+            backups: folder.appendingPathComponent("Backups"))
+        w.open(url, addToRecents: false)
+        let point = CGPoint(x: 120, y: 320)
+        w.select(start: point, end: point)
+        let view = try XCTUnwrap(w.writing?.view)
+        XCTAssertEqual(view.string, text.string)
+        view.insertText("Confirm", replacementRange: (view.string as NSString).range(of: "Review"))
+        w.autosaveNow()
+        XCTAssertTrue(w.safeToClose, w.autosaveError ?? "")
+        let saved = try Storage.read(url)
+        let after = try saved.page(0)
+        XCTAssertEqual(saved.fileID, returned.fileID)
+        XCTAssertEqual(after.boxes.map(\.text), ["42. Done\n43. Confirm"])
+        XCTAssertEqual(Array(after.paths.records.dropFirst()), ink)
+        XCTAssertEqual(try saved.page(1).metadata.bytes, try returned.page(1).metadata.bytes)
+        var pixels = after.main
+        try XCTUnwrap(after.boxes.first).region.clear(&pixels)
+        XCTAssertTrue(pixels == (try Fixture.make().page(0).main))
+    }
 }

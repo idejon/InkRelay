@@ -112,7 +112,7 @@ InkRelay checks for local changes while you work and compares the open file agai
 
 To experiment without changing the synced file, duplicate it first. **Export Copy** leaves the original open with its current autosave setting. View local backups under **File → Browse Backups & Drafts…**.
 
-**Device testing** covers single-line replacement in an existing box. New notebooks, multiline boxes, page insertion or deletion and template changes still need Manta testing. A tablet rewrite may discard Mac formatting or change wrapping. Keep a separate Mac copy of important work.
+**Device testing** covers single-line replacement and a [three-page numbered list](docs/release-checklist.md#device-results) created on the Mac. The tablet edit and added handwriting survived a second Mac save. The Manta changed the layout of the edited text and removed Mac-specific formatting data on both pages it modified. Keep a separate Mac copy if exact typography matters. Page deletion and template changes still need device testing.
 
 ### Recover a meeting
 
