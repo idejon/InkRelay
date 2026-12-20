@@ -56,8 +56,16 @@ final class Autosave: ObservableObject {
 
 struct SavingSettings: View {
     @ObservedObject var autosave: Autosave
+    @ObservedObject var workspace: Workspace
     var body: some View {
         Form {
+            Section {
+                Toggle("Reopen the last notebook and page", isOn: $workspace.reopenLastNote)
+            } header: {
+                Text("On Launch")
+            } footer: {
+                Text("Turn this off to clear the saved location and start on the welcome screen.")
+            }
             Section {
                 Toggle("Automatically save open notebooks", isOn: $autosave.enabled)
                 Picker("Save changes every", selection: $autosave.seconds) {
@@ -73,7 +81,7 @@ struct SavingSettings: View {
                 )
             }
         }
-        .formStyle(.grouped).frame(width: 440, height: 226)
+        .formStyle(.grouped).frame(width: 440, height: 356)
     }
 }
 

@@ -220,6 +220,7 @@ public struct Notebook: Sendable {
     public static let limit = 256 << 20
     public let bytes: Data
     public let pageCount: Int
+    public var fileID: String { header["FILE_ID"] }
     public internal(set) var hasFlattenedInk = false
     // Only snapshots derived from the same in-memory open can be restored
     // across a save. Two independently opened copies never share this token.

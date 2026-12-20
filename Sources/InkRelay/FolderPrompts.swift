@@ -61,6 +61,7 @@ extension Workspace {
     func forgetNoteFolder() {
         folderAccess.forget()
         message =
-            "InkRelay will use individual files. This clears the saved folder choice and leaves your notebooks and macOS privacy settings unchanged."
+            "InkRelay will use individual files. This clears the saved folder and last notebook location. Your files and macOS privacy settings stay unchanged."
+        launchHistory.forget()
     }
 }

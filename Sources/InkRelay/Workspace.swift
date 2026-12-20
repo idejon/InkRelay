@@ -30,6 +30,7 @@ final class Workspace: ObservableObject {
         let note: Notebook
     }
 
+    @Published private(set) var restoreFailed = false
     @Published private(set) var source: URL?
     @Published private(set) var snapshot: Snapshot?
     @Published private(set) var page: Page?
@@ -56,7 +57,17 @@ final class Workspace: ObservableObject {
     @Published var revision = 0
     @Published var pageError: String?
     @Published var viewport = PageViewport()
-    let folderAccess = FolderAccess()
+    let folderAccess: FolderAccess
+    let launchHistory: LaunchHistory
+    private var notebookAccess: ScopedLocation?
+    @Published var reopenLastNote: Bool {
+        didSet {
+            launchHistory.enabled = reopenLastNote
+            if reopenLastNote, let source, let base {
+                launchHistory.remember(source, fileID: base.fileID, page: number)
+            }
+        }
+    }
     private var base: Notebook?
     private struct HistoryEntry {
         let snapshot: Snapshot
@@ -96,14 +107,22 @@ final class Workspace: ObservableObject {
     @Published private(set) var autosaveError: String?
 
     init(
-        defaults: UserDefaults = .standard, backups: URL? = nil,
+        defaults: UserDefaults = .standard, backups: URL? = nil, startupFile: URL? = nil,
         delay: @escaping (Int) -> Duration = { .seconds($0) }
     ) {
+        folderAccess = FolderAccess(defaults: defaults)
+        let history = LaunchHistory(file: startupFile)
+        launchHistory = history
+        reopenLastNote = history.enabled
         self.backups =
             backups
             ?? URL.applicationSupportDirectory.appending(
                 path: "InkRelay/Backups", directoryHint: .isDirectory)
         autosave = Autosave(defaults: defaults, delay: delay)
+        history.onFailure = { [weak self] in
+            self?.message =
+                "InkRelay couldn’t update its startup settings in Application Support. The previous launch preference may still be active."
+        }
         autosave.preferencesChanged = { [weak self] in
             self?.autosave.cancel()
             self?.scheduleAutosave()
@@ -145,35 +164,62 @@ final class Workspace: ObservableObject {
         panel.allowsMultipleSelection = false
         if panel.runModal() == .OK, let url = panel.url { open(url) }
     }
+    func restoreAtLaunch(recent: () -> URL?) {
+        guard snapshot == nil, let saved = launchHistory.takeLast(recent: recent) else { return }
+        defer { restoreFailed = snapshot == nil }
+        let url = saved.resolvedURL
+        guard url.isFileURL, url.pathExtension.lowercased() == "note",
+            !url.pathComponents.contains(".Trash"), !url.pathComponents.contains(".Trashes")
+        else { return }
+        let access = ScopedLocation(url)
+        guard let doc = try? Storage.read(url),
+            saved.fileID == nil || saved.fileID == doc.fileID
+        else { return }
+        let index = min(max(0, saved.page), doc.pageCount - 1)
+        guard (try? doc.page(index)) != nil else { return }
+        present(doc, access: access, index: index, reload: false)
+    }
+
     func open(_ url: URL, reload: Bool = false, addToRecents: Bool = true) {
+        launchHistory.skipLaunch()
         guard discard() else { return }
         do {
+            let access = ScopedLocation(url)
             let doc = try Storage.read(url)
-            resetAutosave()
-            meeting = false
-            tool = .text
-            resetTemplates(for: doc, retainingChoices: reload && source == url)
-            source = url
-            base = doc
-            snapshot = Snapshot(note: doc)
-            observedDate = date(url)
-            undoStack = []
-            redoStack = []
-            conflict = false
-            status = reload ? "Reloaded from disk" : "Watching local file"
-            revision += 1
-            show(reload ? min(number, doc.pageCount - 1) : 0)
+            present(doc, access: access, index: reload ? min(number, doc.pageCount - 1) : 0, reload: reload)
             if addToRecents { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
         } catch { message = error.localizedDescription }
     }
 
+    private func present(_ doc: Notebook, access: ScopedLocation, index: Int, reload: Bool) {
+        let url = access.url
+        resetAutosave()
+        meeting = false
+        tool = .text
+        resetTemplates(for: doc, retainingChoices: reload && source == url)
+        notebookAccess = access
+        source = url
+        base = doc
+        snapshot = Snapshot(note: doc)
+        observedDate = date(url)
+        undoStack = []
+        redoStack = []
+        conflict = false
+        status = reload ? "Reloaded from disk" : "Watching local file"
+        revision += 1
+        show(index)
+        if !reload { launchHistory.remember(url, fileID: doc.fileID, page: index) }
+    }
+
     func newMeeting() {
+        launchHistory.skipLaunch()
         guard discard() else { return }
         do {
             let fresh = try Notebook.newMeeting()
             resetAutosave()
             base = fresh
             source = nil
+            notebookAccess = nil
             meeting = true
             resetTemplates(for: fresh)
             snapshot = Snapshot(note: fresh)
@@ -302,6 +348,7 @@ final class Workspace: ObservableObject {
     private func show(_ index: Int, ready: Bool = true) {
         clear()
         number = index
+        if let source { launchHistory.updatePage(index, in: source) }
         pageError = nil
         guide = nil
         do {
@@ -773,28 +820,34 @@ final class Workspace: ObservableObject {
             ? "Choose a location for this meeting. Future saves will update this file."
             : "Choose a new filename. This creates a separate notebook with a new ID."
         if panel.runModal() == .OK, let url = panel.url {
-            do {
-                guard url.pathExtension.lowercased() == "note" else {
-                    throw NoteError.invalid("Use the .note extension.")
-                }
-                try Storage.export(snapshot.note, to: url)
-                if meeting {
-                    let saved = try Storage.read(url)
-                    resetAutosave()
-                    self.base = saved
-                    self.source = url
-                    self.snapshot = Snapshot(note: saved)
-                    observedDate = date(url)
-                    meeting = false
-                    undoStack = []
-                    redoStack = []
-                    status = "Meeting saved"
-                } else {
-                    status = "Exported a copy • original still open"
-                }
-            } catch { message = error.localizedDescription }
+            do { try writeExport(to: url) } catch { message = error.localizedDescription }
         }
     }
+
+    func writeExport(to url: URL, addToRecents: Bool = true) throws {
+        guard let snapshot, url.pathExtension.lowercased() == "note" else {
+            throw NoteError.invalid("Use the .note extension.")
+        }
+        try Storage.export(snapshot.note, to: url)
+        guard meeting else {
+            status = "Exported a copy • original still open"
+            return
+        }
+        let saved = try Storage.read(url)
+        resetAutosave()
+        base = saved
+        source = url
+        notebookAccess = ScopedLocation(url)
+        self.snapshot = Snapshot(note: saved)
+        observedDate = date(url)
+        meeting = false
+        undoStack = []
+        redoStack = []
+        status = "Meeting saved"
+        launchHistory.remember(url, fileID: saved.fileID, page: number)
+        if addToRecents { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
+    }
+
     private func date(_ url: URL) -> Date? {
         (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date
     }

@@ -16,7 +16,7 @@ final class FolderAccess {
     }
 
     private let defaults: UserDefaults
-    private var active: ScopedFolder?
+    private var active: ScopedLocation?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -63,7 +63,7 @@ final class FolderAccess {
     }
 
     func remember(_ url: URL) throws {
-        let access = ScopedFolder(url)
+        let access = ScopedLocation(url)
         guard Self.isNoteFolder(url) else {
             throw CocoaError(
                 .fileReadNoPermission,
@@ -114,7 +114,7 @@ final class FolderAccess {
                     bookmarkDataIsStale: &stale
                 )
             else { continue }
-            let access = ScopedFolder(url)
+            let access = ScopedLocation(url)
             guard Self.isNoteFolder(url) else { continue }
             active = access
             if stale, let fresh = try? bookmark(url) { defaults.set(fresh, forKey: Key.bookmark) }
@@ -123,15 +123,17 @@ final class FolderAccess {
         return nil
     }
 
-    private final class ScopedFolder {
-        let url: URL
-        private let started: Bool
-        init(_ url: URL) {
-            self.url = url
-            started = url.startAccessingSecurityScopedResource()
-        }
-        deinit {
-            if started { url.stopAccessingSecurityScopedResource() }
-        }
+}
+
+/// Keep a file or folder permission active until its owner releases it.
+final class ScopedLocation {
+    let url: URL
+    private let started: Bool
+    init(_ url: URL) {
+        self.url = url
+        started = url.startAccessingSecurityScopedResource()
+    }
+    deinit {
+        if started { url.stopAccessingSecurityScopedResource() }
     }
 }

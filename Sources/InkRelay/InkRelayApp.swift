@@ -2,7 +2,8 @@ import SwiftUI
 
 @MainActor
 final class Delegate: NSObject, NSApplicationDelegate {
-    let workspace = Workspace()
+    let workspace = Workspace(
+        startupFile: URL.applicationSupportDirectory.appending(path: "InkRelay/Startup.json"))
     private lazy var about: NSPanel = {
         let panel = NSPanel(contentViewController: NSHostingController(rootView: AboutView()))
         panel.styleMask = [.titled, .closable, .fullSizeContentView]
@@ -21,6 +22,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        // Give SwiftUI a turn to deliver a launch URL before considering history.
+        DispatchQueue.main.async { [weak self] in
+            self?.workspace.restoreAtLaunch { NSDocumentController.shared.recentDocumentURLs.first }
+        }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         workspace.discard() ? .terminateNow : .terminateCancel
@@ -74,7 +79,9 @@ struct InkRelayApp: App {
                 }
             }
         }
-        Settings { SavingSettings(autosave: delegate.workspace.autosave) }
+        Settings {
+            SavingSettings(autosave: delegate.workspace.autosave, workspace: delegate.workspace)
+        }
     }
 }
 

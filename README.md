@@ -35,6 +35,14 @@ By default deployment uses `~/Applications`. To keep an existing installation so
 
 For packaging without installation, use `./scripts/build-app.sh`. Avoid launching the temporary `.build/InkRelay.app` if you also have an installed copy.
 
+## Pick up where you left off
+
+InkRelay reopens the last saved notebook at the last page number by default. On the first launch after upgrading, it tries the most recent notebook macOS knows about. Opening a specific notebook in Finder takes priority. **Export Copy** keeps the original as the startup notebook. A new meeting becomes the startup notebook after its first save.
+
+Turn off **InkRelay → Settings → On Launch → Reopen the last notebook and page** to clear the location. **File → Forget Supernote Folder** also clears it. InkRelay keeps the file location, a bookmark when available, notebook ID and page number in `~/Library/Application Support/InkRelay/Startup.json`. Unsaved text is outside the scope of this feature.
+
+If the file moved, became inaccessible or was replaced by another notebook, use **Open Notebook** on the welcome screen. If pages were deleted, InkRelay limits the remembered page number to the last available page.
+
 ## Take meeting notes
 
 1. Choose **New Meeting** (⌘N) and start typing. On a notebook page, **Text** places the cursor below existing ink when space permits or resumes typing at the end of a page with one InkRelay text block.
@@ -133,6 +141,7 @@ The first device experiment changed the encoded text, yet the tablet still showe
 That result shaped the [Swift codec](Sources/MantaKit) and its [regression tests](Tests/MantaKitTests). The reader follows the final footer and matches active text rectangles. The writer appends only changed blocks, reopens the result and compares the decoded pixels and path records. Test notebooks are generated in memory. The screenshot above also uses synthetic data.
 
 - [File layout, safety decisions and limitations](docs/format-and-safety.md)
+- [Proposed 1.0 release checklist](docs/release-checklist.md)
 - [Build, test and contribute](CONTRIBUTING.md)
 - [Report a problem without sharing a notebook](SECURITY.md)
 

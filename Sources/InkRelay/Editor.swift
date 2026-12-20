@@ -268,8 +268,12 @@ struct Welcome: View {
                         startPoint: .topLeading, endPoint: .bottomTrailing),
                     in: RoundedRectangle(cornerRadius: 24))
             Text("InkRelay").font(.system(size: 38, weight: .semibold, design: .rounded))
-            Text("Take meeting notes or open a Supernote Manta notebook.")
-                .multilineTextAlignment(.center).foregroundStyle(.secondary)
+            Text(
+                model.restoreFailed
+                    ? "Your last notebook couldn’t be reopened. Choose Open Notebook to locate it."
+                    : "Take meeting notes or open a Supernote Manta notebook."
+            )
+            .multilineTextAlignment(.center).foregroundStyle(.secondary)
             Button(action: model.newMeeting) {
                 Label("New Meeting", systemImage: "square.and.pencil").frame(width: 180)
             }
