@@ -60,6 +60,17 @@ INKRELAY_SAMPLE="/path/to/duplicate.note" INKRELAY_BOX=0 swift test -c release -
 
 The optional `testLocalImportedPageSave` checks manual and automatic saves on a disposable duplicate. Set `INKRELAY_SAMPLE` to a test notebook with blank space on its final page and `INKRELAY_SAVED_SAMPLE` to a new path outside the repository. The test refuses to overwrite the output path.
 
+### Check erasing after a Mac edit
+
+Use a disposable meeting with two separate pen strokes and a typed block on its last page. Change the text in InkRelay and keep an exact copy of the saved file outside sync. On the Manta, confirm the new text, use the whole-stroke eraser once and verify that the second stroke remains. Add a dot on blank paper, sync and copy the returned notebook to a different path.
+
+```sh
+INKRELAY_SENT="/path/to/before.note" INKRELAY_RETURNED="/path/to/after.note" \
+  swift test -c release --filter testLocalStrokeRoundTrip
+```
+
+This read-only comparison checks notebook and page IDs, templates, text and earlier pages. The last page must have changed non-text path records and both added and erased pixels outside the text. The file alone cannot identify the eraser tool or confirm which stroke disappeared. Record that observation separately.
+
 For a format change, include the expected visible result, which metadata changed, a regression test and any device checks performed. Verify both the page image and the text in edit mode. Check an untouched page and stroke erasing. Verify that both manual and automatic saves preserve the file ID, detect conflicts and leave a readable backup. Use a disposable duplicate for all device tests.
 
 Do not commit personal notebooks, OCR transcripts, local paths or screenshots of private data. Describe file issues with synthetic inputs and the format version. Contributions are licensed under Apache 2.0.

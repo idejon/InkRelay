@@ -11,6 +11,8 @@ The first device test covered single-line replacement. On December 20, 2026, Ink
 - On a disposable copy, a manual save changed item 43 and an autosave changed item 58. Reopening confirmed both Mac edits and the Manta edit. Both non-text path records on page three matched byte for byte. Pixels outside the text regions were unchanged. The independent verifier accepted the returned and resaved files.
 - The Manta reflowed page two and removed the optional Mac style data on pages two and three. Page one rendered identically. This check did not cover individual stroke erasing after the second Mac save.
 
+A second return of the same continuation notebook showed a shortened star tip and a new dot. The [erase-and-mark comparison](../CONTRIBUTING.md#check-erasing-after-a-mac-edit) confirmed unchanged text, templates, page IDs and first two pages. On page three, 320 ink pixels disappeared and 73 appeared. After another text edit on a disposable copy, InkRelay 0.6.1 (4c2fc9d) preserved all four returned non-text records and pixels outside the text across manual save and autosave. Its notebook ID and text matched the original meeting. The copy with the subsequent Mac edit has a different ID. The whole-stroke eraser check after a Mac edit remains open.
+
 ## Verify on a physical Manta
 
 Repeat the following on the release candidate. Wait for sync to finish after each handoff.
