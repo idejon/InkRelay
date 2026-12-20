@@ -11,7 +11,15 @@ The first device test covered single-line replacement. On December 20, 2026, Ink
 - On a disposable copy, a manual save changed item 43 and an autosave changed item 58. Reopening confirmed both Mac edits and the Manta edit. Both non-text path records on page three matched byte for byte. Pixels outside the text regions were unchanged. The independent verifier accepted the returned and resaved files.
 - The Manta reflowed page two and removed the optional Mac style data on pages two and three. Page one rendered identically. This check did not cover individual stroke erasing after the second Mac save.
 
-A second return of the same continuation notebook showed a shortened star tip and a new dot. The [erase-and-mark comparison](../CONTRIBUTING.md#check-erasing-after-a-mac-edit) confirmed unchanged text, templates, page IDs and first two pages. On page three, 320 ink pixels disappeared and 73 appeared. After another text edit on a disposable copy, InkRelay 0.6.1 (4c2fc9d) preserved all four returned non-text records and pixels outside the text across manual save and autosave. Its notebook ID and text matched the original meeting. The copy with the subsequent Mac edit has a different ID. The whole-stroke eraser check after a Mac edit remains open.
+### Erasing after a Mac text edit
+
+On December 20, 2026, two separate three-page returns passed the [erase-and-mark comparison](../CONTRIBUTING.md#check-erasing-after-a-mac-edit). The notebook IDs distinguished the original meeting from a copy with new instructions typed on page three.
+
+- The original meeting returned with a shortened star tip and a new dot. After another text edit on a disposable copy, InkRelay 0.6.1 (4c2fc9d) preserved all four non-text records and the pixels outside the text through manual save and autosave.
+- The Mac-edited copy returned with a shortened right tip and a dot below the star. On the last page 179 ink pixels disappeared and 49 appeared. One original non-text record was unchanged, four bytes changed in the other, and seven more records appeared. The Manta retained all 60 items including the Mac instructions, the page IDs, the templates and the first two page images.
+- On a disposable copy of that return, manual save and autosave each preserved all nine non-text records byte for byte and every pixel outside the text. The independent verifier accepted both the returned and resaved files.
+
+This confirms that a Manta ink edit survived a Mac text edit in each direction. The shortened tip alone cannot establish whole-stroke deletion. For that check, draw two separated single-stroke lines and confirm one disappears completely while the other remains.
 
 ## Verify on a physical Manta
 
