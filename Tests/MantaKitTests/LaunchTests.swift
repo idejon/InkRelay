@@ -40,7 +40,7 @@ final class LaunchTests: XCTestCase {
                 return nil
             }
             XCTAssertEqual(next.number, 2)
-            XCTAssertEqual(next.source?.path, url.path)
+            XCTAssertEqual(next.source?.resolvingSymlinksInPath().path, url.resolvingSymlinksInPath().path)
             XCTAssertEqual(next.page?.boxes.first?.text, "Status review")
             XCTAssertTrue(next.safeToClose)
             XCTAssertFalse(next.canUndo)
@@ -118,7 +118,7 @@ final class LaunchTests: XCTestCase {
             XCTAssertNotNil(failed.message)
             let next = Workspace(defaults: defaults, startupFile: startup)
             next.restoreAtLaunch { nil }
-            XCTAssertEqual(next.source?.path, other.path)
+            XCTAssertEqual(next.source?.resolvingSymlinksInPath().path, other.resolvingSymlinksInPath().path)
         }
     }
 
@@ -135,7 +135,8 @@ final class LaunchTests: XCTestCase {
             try first.writeExport(to: copy, addToRecents: false)
             let next = Workspace(defaults: defaults, startupFile: startup)
             next.restoreAtLaunch { copy }
-            XCTAssertEqual(next.source?.path, destination.path)
+            XCTAssertEqual(
+                next.source?.resolvingSymlinksInPath().path, destination.resolvingSymlinksInPath().path)
             XCTAssertEqual(next.number, 1)
             XCTAssertEqual(next.snapshot?.note.fileID, try Storage.read(destination).fileID)
             XCTAssertNotEqual(next.snapshot?.note.fileID, try Storage.read(copy).fileID)
@@ -190,7 +191,7 @@ final class LaunchTests: XCTestCase {
             editor.reopenLastNote = true
             let next = Workspace(defaults: defaults, startupFile: startup)
             next.restoreAtLaunch { nil }
-            XCTAssertEqual(next.source?.path, url.path)
+            XCTAssertEqual(next.source?.resolvingSymlinksInPath().path, url.resolvingSymlinksInPath().path)
         }
     }
 
