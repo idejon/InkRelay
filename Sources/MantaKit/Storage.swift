@@ -29,7 +29,9 @@ public enum Storage {
         guard !note.hasFlattenedInk || allowFlattenedInk else {
             throw NoteError.unsupported("Confirm the loss of stroke history before saving ink changes.")
         }
-        guard note.bytes.prefix(base.bytes.count) == base.bytes,
+        // Undo after autosave can restore a shorter, previously verified snapshot.
+        // Keep both on-disk byte comparisons and the file identity check below.
+        guard note.sharesOrigin(with: base) || note.bytes.starts(with: base.bytes),
             note.header["FILE_ID"] == base.header["FILE_ID"]
         else { throw NoteError.conflict }
         let backup = backupFolder.appendingPathComponent(UUID().uuidString + ".note")

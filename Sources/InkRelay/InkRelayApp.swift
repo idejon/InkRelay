@@ -52,6 +52,7 @@ struct InkRelayApp: App {
                 Button("Choose Supernote Folder…") { delegate.workspace.chooseNoteFolder() }
                 Button("Forget Supernote Folder") { delegate.workspace.forgetNoteFolder() }
             }
+            CommandMenu("Page") { PageActions(model: delegate.workspace) }
             CommandGroup(after: .toolbar) {
                 Button("Toggle Pages") { delegate.workspace.viewport.showsPages.toggle() }
                     .keyboardShortcut("s", modifiers: [.command, .option])

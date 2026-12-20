@@ -221,6 +221,19 @@ public struct Notebook: Sendable {
     public let bytes: Data
     public let pageCount: Int
     public internal(set) var hasFlattenedInk = false
+    // Only snapshots derived from the same in-memory open can be restored
+    // across a save. Two independently opened copies never share this token.
+    private final class Origin: Sendable {}
+    private var origin = Origin()
+    func sharesOrigin(with other: Notebook) -> Bool { origin === other.origin }
+
+    func revision(_ data: Data) throws -> Notebook {
+        var next = try Notebook(data)
+        next.origin = origin
+        next.hasFlattenedInk = hasFlattenedInk
+        return next
+    }
+
     let footer: Fields
     let header: Fields
 
@@ -290,13 +303,9 @@ public struct Notebook: Sendable {
         try result.styles.append(to: &data)
         meta["TOTALPATH"] = result.paths.records.isEmpty ? "0" : String(data.add(result.paths.bytes))
         directory["PAGE\(index+1)"] = String(data.add(meta.bytes))
-        guard let dirty = UInt32(directory["DIRTY"]), dirty < UInt32.max else {
-            throw NoteError.invalid("Invalid edit counter.")
-        }
-        directory["DIRTY"] = String(dirty + 1)
         if isMeeting { data.add(Self.meetingMarker) }
         data.finish(directory)
-        var updated = try Notebook(data)
+        var updated = try revision(data)
         updated.hasFlattenedInk = hasFlattenedInk || edit.flattensInk
         let check = try updated.page(index)
         guard check.typography.values == result.styles.values, check.main == result.pixels,

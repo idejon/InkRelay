@@ -92,6 +92,17 @@ struct Fields {
             }
         }
     }
+    /// Transform each occurrence separately. Index keys can repeat in a footer.
+    mutating func rewrite(_ transform: (String, String) throws -> (String, String)?) rethrows {
+        pairs = try pairs.compactMap { try transform($0.0, $0.1) }
+    }
+
+    /// The previous page entries have been removed by the index rewrite.
+    /// Append in one pass instead of searching the footer for each new key.
+    mutating func appendPageReferences(_ references: [String]) {
+        for (i, address) in references.enumerated() { pairs.append(("PAGE\(i + 1)", address)) }
+    }
+
     func address(_ key: String) throws -> Int {
         guard let n = Int(self[key]), n > 0, n <= Int(UInt32.max),
             pairs.lazy.filter({ $0.0 == key }).prefix(2).count == 1

@@ -44,6 +44,12 @@ For packaging without installation, use `./scripts/build-app.sh`. Avoid launchin
 5. Click elsewhere, switch pages or press ⌘Return to apply the current edit. Delete all the text in an InkRelay text block to remove it. **Add Page** (⇧⌘N) opens a blank page ready for typing. Text does not flow across pages automatically.
 6. Press **⌘S** to save to the open notebook, including formatted text and new pages. For a new meeting, choose a filename and location the first time.
 
+### Organize pages
+
+Right-click or Control-click a thumbnail in **Pages** to insert a blank page before or after it, or choose **Delete Page…**. The command applies to the thumbnail you clicked, even when you are viewing a different page. For the current page, use the **Page** menu or right-click blank paper. The toolbar **+** button and ⇧⌘N still append a blank page at the end.
+
+Check the page number in the confirmation dialog before deleting. InkRelay keeps at least one page. Use the undo and redo arrows to reverse page changes, including after autosave, while the notebook is open. Deleting a page removes it from the active notebook. Earlier file data and backups can still contain the page.
+
 ### Move typed text
 
 Click in a typed block, then choose **Move Text** beside the undo and redo arrows. The same action appears if a save or page change would place the text over handwriting.
@@ -77,7 +83,7 @@ If the file changes on disk while you are editing, saving pauses. Use **Export C
 
 To experiment without changing the synced file, duplicate it first. **Export Copy** leaves the original open with its current autosave setting. Find local backups under **File → Show Backups**.
 
-**Device testing** covers single-line replacement in an existing box. New notebooks, multiline boxes and added pages still need Manta testing. A tablet rewrite may discard Mac formatting or change wrapping. Keep a separate Mac copy of important work.
+**Device testing** covers single-line replacement in an existing box. New notebooks, multiline boxes and page insertion or deletion still need Manta testing. A tablet rewrite may discard Mac formatting or change wrapping. Keep a separate Mac copy of important work.
 
 ## Try a round trip
 

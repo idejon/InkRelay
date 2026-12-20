@@ -42,3 +42,18 @@ jobs:
           git -C "$RUNNER_TEMP/supernote-editor" checkout --detach FETCH_HEAD
       - name: Verify synthetic notebook with snformat
         run: SNFORMAT_ROOT="$RUNNER_TEMP/supernote-editor" ./scripts/verify-interop.sh
+
+      - name: Archive the verified Mac app
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          codesign --verify --strict .build/InkRelay.app
+          ditto -c -k --keepParent --norsrc --noextattr .build/InkRelay.app InkRelay.zip
+          unzip -tq InkRelay.zip
+      - name: Upload Mac build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: InkRelay-macOS
+          path: InkRelay.zip
+          if-no-files-found: error
+          retention-days: 14

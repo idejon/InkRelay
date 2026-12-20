@@ -85,26 +85,14 @@ extension Notebook {
                     + "<FILE_PARSE_TYPE:0><RATTA_ETMD:0><FILE_RECOGN_LANGUAGE:none><PDFSTYLE:none><PDFSTYLEMD5:0>")
                     .utf8))
         var directory = try Fields(Data("<DIRTY:0><FILE_FEATURE:\(header)>".utf8))
-        try appendBlank(to: &data, directory: &directory, number: 1, meeting: true)
+        let page = try blankPage(in: &data, directory: &directory)
+        directory["PAGE1"] = String(page)
+        data.add(meetingMarker)
+        data.finish(directory)
         return try Notebook(data)
     }
 
-    public func addingPage() throws -> Notebook {
-        var data = bytes
-        var directory = footer
-        try Self.appendBlank(to: &data, directory: &directory, number: pageCount + 1, meeting: isMeeting)
-        var note = try Notebook(data)
-        note.hasFlattenedInk = hasFlattenedInk
-        _ = try note.page(pageCount)
-        return note
-    }
-
-    private static func appendBlank(to data: inout Data, directory: inout Fields, number: Int, meeting: Bool)
-        throws
-    {
-        guard let dirty = UInt32(directory["DIRTY"]), dirty < UInt32.max else {
-            throw NoteError.invalid("Invalid edit count.")
-        }
+    static func blankPage(in data: inout Data, directory: inout Fields) throws -> Int {
         let raster = data.add(Canvas.encode([UInt8](repeating: Canvas.clear, count: Canvas.count)))
         if directory["STYLE_style_white"].isEmpty { directory["STYLE_style_white"] = String(raster) }
         let background = try directory.address("STYLE_style_white")
@@ -130,9 +118,6 @@ extension Notebook {
             + "<THUMBNAILTYPE:0><RECOGNSTATUS:0><RECOGNTEXT:0><RECOGNFILE:0><PAGEID:\(id)>"
             + "<RECOGNTYPE:0><RECOGNFILESTATUS:0><RECOGNLANGUAGE:none><EXTERNALLINKINFO:0>"
             + "<IDTABLE:0><ORIENTATION:1000><PAGETEXTBOX:0><DISABLE:none>"
-        directory["PAGE\(number)"] = String(data.add(Data(metadata.utf8)))
-        directory["DIRTY"] = String(dirty + 1)
-        if meeting { data.add(meetingMarker) }
-        data.finish(directory)
+        return data.add(Data(metadata.utf8))
     }
 }

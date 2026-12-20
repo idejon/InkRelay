@@ -22,6 +22,14 @@ See [Blocks.swift](../Sources/MantaKit/Blocks.swift), [TextBox.swift](../Sources
 
 The writer appends the new bitmap, layer descriptor, path table, page descriptor, footer and tail. Absolute offsets outside that branch remain valid. A second read checks the page count, page metadata, every edited-plane pixel and the complete path table before the snapshot can be saved. The optional [snformat check](../scripts/verify-interop.sh) separately validates the container and raster encoding. It does not prove that the tablet will accept every new text record.
 
+### Page order and history
+
+[PageEdits.swift](../Sources/MantaKit/PageEdits.swift) rebuilds the active, one-based page list. A new page gets a unique ID and a blank white background. Surviving pages keep their original addresses, layers and text records. Deleting a page removes its references from the new footer. Historical blocks remain in the file, so deletion does not securely erase data or reclaim space.
+
+The four-digit page numbers in heading, keyword and link indexes follow the surviving pages. This follows the index rules in [Supernote Editor](https://github.com/troussos/supernote-editor/blob/56fbfaf0b04f0fb84dbb117f311fc1eeea034762/snformat/edit_ops.py). The writer also adjusts matching keyword page numbers and the last-opened page. Review links that pointed to a deleted page on the tablet. InkRelay preserves the optional `DIRTY` field verbatim.
+
+Each history entry records the page to show for undo and redo. An undo after autosave can restore a shorter file. Only snapshots derived from the same in-memory notebook can bypass the append-only prefix check. Both file identity and the full on-disk byte comparisons remain required.
+
 An export adds a fresh active header and footer. **Old blocks remain in the file**, including prior text and identifiers. Exporting or erasing content does not redact it. Repeated updates grow the file. InkRelay does not compact unknown records.
 
 ## Meeting notes

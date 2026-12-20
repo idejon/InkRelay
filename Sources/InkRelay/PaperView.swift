@@ -49,6 +49,7 @@ struct PaperView: View {
                                 model.select(start: point(value.startLocation), end: point(value.location))
                             }
                     )
+                    .contextMenu { PageActions(model: model) }
                     .overlay(alignment: .topLeading) {
                         if let writing = model.writing {
                             PageWriter(

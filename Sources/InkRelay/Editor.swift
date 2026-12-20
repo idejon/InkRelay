@@ -94,7 +94,7 @@ struct Editor: View {
             .accessibilityLabel(model.viewport.showsPages ? "Hide Pages" : "Show Pages")
             Button(action: model.choose) { Label("Open", systemImage: "folder") }
             Button(action: model.addPage) { Image(systemName: "plus.rectangle.on.rectangle") }.help(
-                "Add blank page  ⇧⌘N")
+                "Append a blank page  ⇧⌘N").accessibilityLabel("Append Blank Page")
             Divider().frame(height: 20)
             Button(action: model.undo) { Image(systemName: "arrow.uturn.backward") }
                 .disabled(!model.canUndo).help("Undo  ⌘Z").accessibilityLabel("Undo")
@@ -146,7 +146,11 @@ struct Editor: View {
                                         note: note, index: i, revision: model.revision,
                                         selected: model.number == i,
                                         activeImage: model.number == i ? model.image : nil)
-                                }.buttonStyle(.plain).id(i)
+                                }.buttonStyle(.plain)
+                                    .accessibilityLabel("Page \(i + 1)")
+                                    .help("Page \(i + 1) • Control-click for page actions")
+                                    .contextMenu { PageActions(model: model, target: i) }
+                                    .id(i)
                             }
                         }
                     }.padding(.bottom, 12)
@@ -207,6 +211,26 @@ struct Editor: View {
     }
 }
 
+/// Reuse the same commands for the thumbnail under the pointer and the active page.
+struct PageActions: View {
+    @ObservedObject var model: Workspace
+    var target: Int? = nil
+    private var index: Int { target ?? model.number }
+    var body: some View {
+        Group {
+            Button("Insert Page Before", systemImage: "rectangle.badge.plus") { model.insertPage(at: index) }
+            Button("Insert Page After", systemImage: "plus.rectangle.on.rectangle") {
+                model.insertPage(at: index + 1)
+            }
+            Divider()
+            Button("Delete Page…", systemImage: "trash", role: .destructive) {
+                model.requestDeletion(of: index)
+            }
+            .disabled(model.count <= 1)
+        }.disabled(!(0..<model.count).contains(index))
+    }
+}
+
 struct Welcome: View {
     @ObservedObject var model: Workspace
     var body: some View {
@@ -257,7 +281,11 @@ private struct Thumbnail: View {
             .background(
                 selected ? Color.lagoon.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 10)
             )
-            .task(id: revision) { preview = await Self.small(note, index) }
+            .task(id: revision) {
+                let image = await Self.small(note, index)
+                guard !Task.isCancelled else { return }
+                preview = image
+            }
     }
     nonisolated static func small(_ note: Notebook, _ index: Int) async -> CGImage? {
         guard !Task.isCancelled, let image = try? note.image(index),

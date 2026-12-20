@@ -59,6 +59,17 @@ final class Workspace: ObservableObject {
     private struct HistoryEntry {
         let snapshot: Snapshot
         let page: Int
+        let inversePage: Int
+
+        init(snapshot: Snapshot, page: Int, inversePage: Int? = nil) {
+            self.snapshot = snapshot
+            self.page = page
+            self.inversePage = inversePage ?? page
+        }
+
+        func inverse(_ current: Snapshot) -> Self {
+            Self(snapshot: current, page: inversePage, inversePage: page)
+        }
     }
     private var undoStack = [HistoryEntry]()
     private var redoStack = [HistoryEntry]()
@@ -172,20 +183,51 @@ final class Workspace: ObservableObject {
         } catch { message = error.localizedDescription }
     }
 
-    func addPage() {
-        guard leaveDraft(), let before = snapshot else { return }
+    func addPage() { insertPage(at: count) }
+
+    func insertPage(at index: Int) {
+        guard (0...count).contains(index), snapshot != nil, leaveDraft(), let before = snapshot else { return }
         do {
-            let extended = try before.note.addingPage()
-            undoStack.append(HistoryEntry(snapshot: before, page: number))
-            trimHistory()
-            redoStack = []
-            snapshot = Snapshot(note: extended)
-            revision += 1
+            let updated = try before.note.insertingPage(at: index)
             tool = .text
-            show(extended.pageCount - 1)
+            record(updated, replacing: before, destination: index)
+            readyToType()
             status = "New page • ready to type"
-            scheduleAutosave()
-        } catch { message = error.localizedDescription }
+        } catch {
+            readyToType()
+            message = error.localizedDescription
+        }
+    }
+
+    func requestDeletion(of index: Int) {
+        guard count > 1, (0..<count).contains(index) else { return }
+        let requested = revision
+        let alert = NSAlert()
+        alert.messageText = "Delete page \(index + 1) of \(count)?"
+        alert.informativeText =
+            "This removes the page and its contents from this notebook. You can undo this change."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Delete Page").hasDestructiveAction = true
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        guard requested == revision else {
+            message = "The notebook changed. Select the page again before deleting."
+            return
+        }
+        deletePage(at: index)
+    }
+
+    func deletePage(at index: Int) {
+        guard count > 1, (0..<count).contains(index), leaveDraft(), let before = snapshot else { return }
+        do {
+            let updated = try before.note.deletingPage(at: index)
+            // Keep the same visible page if another thumbnail was targeted.
+            let next = min(number > index ? number - 1 : number, updated.pageCount - 1)
+            record(updated, replacing: before, destination: next, undoPage: index)
+            readyToType()
+        } catch {
+            readyToType()
+            message = error.localizedDescription
+        }
     }
 
     func navigate(_ index: Int) {
@@ -393,12 +435,14 @@ final class Workspace: ObservableObject {
         record(note, replacing: before)
     }
 
-    private func record(_ note: Notebook, replacing before: Snapshot) {
-        undoStack.append(HistoryEntry(snapshot: before, page: number))
+    private func record(
+        _ note: Notebook, replacing before: Snapshot, destination: Int? = nil, undoPage: Int? = nil
+    ) {
+        undoStack.append(HistoryEntry(snapshot: before, page: undoPage ?? number, inversePage: destination))
         trimHistory()
         redoStack = []
         snapshot = Snapshot(note: note)
-        refresh()
+        refresh(at: destination)
     }
 
     private func trimHistory() {
@@ -416,9 +460,7 @@ final class Workspace: ObservableObject {
             return
         }
         guard canUndo, leaveDraft(), let last = undoStack.popLast(), let current = snapshot else { return }
-        let destination =
-            current.note.pageCount > last.snapshot.note.pageCount ? current.note.pageCount - 1 : last.page
-        redoStack.append(HistoryEntry(snapshot: current, page: destination))
+        redoStack.append(last.inverse(current))
         snapshot = last.snapshot
         refresh(at: last.page)
         readyToType()
@@ -429,8 +471,7 @@ final class Workspace: ObservableObject {
             return
         }
         guard canRedo, leaveDraft(), let next = redoStack.popLast(), let current = snapshot else { return }
-        let destination = current.note.pageCount < next.snapshot.note.pageCount ? number : next.page
-        undoStack.append(HistoryEntry(snapshot: current, page: destination))
+        undoStack.append(next.inverse(current))
         trimHistory()
         snapshot = next.snapshot
         refresh(at: next.page)
@@ -584,7 +625,9 @@ final class Workspace: ObservableObject {
         autosave.cancel()
         do {
             let updated = try applyingDraft(to: current.note)
-            let saved = try Notebook(updated.bytes)
+            // Each edit has already been parsed and verified. Start a new history
+            // only when the user commits a destructive ink conversion.
+            let saved = current.note.hasFlattenedInk ? try Notebook(updated.bytes) : updated
             // Prepare a fresh text baseline without resigning the first responder.
             let editing = hasDraft ? writing : nil
             var savedPage: Page?
