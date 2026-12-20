@@ -200,6 +200,32 @@ final class AutosaveTests: XCTestCase {
     }
 
     @MainActor
+    func testMixedPageProtectsInkBeforeSelection() async throws {
+        try await withNotebook { w, _, _, _ in
+            let session = try XCTUnwrap(w.writing)
+            session.view.insertText("Keep me editable", replacementRange: session.view.selectedRange())
+            w.autosaveNow()
+            w.switchTo(.ink)
+            XCTAssertTrue(w.inkProtected)
+            let start = CGPoint(x: 100, y: 100)
+            let end = CGPoint(x: 230, y: 230)
+            w.select(start: start, end: end)
+            XCTAssertNil(w.selection)
+            XCTAssertTrue(w.safeToClose)
+            XCTAssertNil(w.message)
+            w.navigate(1)
+            XCTAssertFalse(w.inkProtected)
+            w.select(start: start, end: end)
+            XCTAssertNotNil(w.selection)
+            w.navigate(0)
+            XCTAssertTrue(w.inkProtected)
+            w.switchTo(.text)
+            XCTAssertFalse(w.inkProtected)
+            XCTAssertEqual(w.draft, "Keep me editable")
+        }
+    }
+
+    @MainActor
     func testAutosaveAfterPageChangeAndInkSafety() async throws {
         try await withNotebook { w, url, original, _ in
             w.switchTo(.ink)

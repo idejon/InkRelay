@@ -30,6 +30,23 @@ Repeat the following on the release candidate. Wait for sync to finish after eac
 - [x] Re-edit multiline text after a simulated device rewrite removes Mac style data. Check the surrounding ink and opaque path records after autosave.
 - [x] Check automatic continuation, keyboard focus after Return, Unicode line breaks, numbering after repeated saves, opt-out, undo, redo and draft recovery.
 - [x] Verify an in-place update with unchanged size and modification time on reactivation, both with and without a local edit.
+- [x] Compare across 256 KiB boundaries, reject symlinks and length mismatches, and confirm failed or truncated writes leave no incomplete notebook.
+- [x] Exercise 12 checkpoints and autosaves on page 50 of a 100-page synthetic notebook. Restore a backup separately and compare the source bytes.
+
+## Large notebook results
+
+On December 20, 2026, three paired [benchmark runs](../CONTRIBUTING.md#large-notebook-benchmark) compared 0.6.0 (d94c3f8) with 0.6.1 on the same Apple silicon Mac running macOS 27.3. Each run started with a 42,339,124-byte synthetic notebook. The table reports the median of the three runs. Each run used its median operation time and the test process’s peak resident memory.
+
+| Measurement | 0.6.0 | 0.6.1 |
+| --- | ---: | ---: |
+| Insert one character | 0.142 ms | 0.140 ms |
+| Recovery checkpoint | 12.04 ms | 6.45 ms |
+| Autosave | 65.58 ms | 59.68 ms |
+| Peak resident memory | 293.3 MiB | 247.5 MiB |
+
+Both versions added 493,135 bytes and retained two backups totaling 85,165,603 bytes. These measurements exclude UI rendering and device sync. Saves still run on the main actor, so slower drives or larger files can interrupt typing.
+
+Separate local tests used a read-only directory and process file-size limits to interrupt backup and replacement writes. All three left the original byte-identical. After the fix, failed writes left no partial files. A full volume and sudden power loss remain untested.
 
 ## Protect the user's work
 

@@ -22,6 +22,16 @@ INKRELAY_VISION=1 swift test -c release --filter testLocalVisionRecognition
 
 A passing Vision smoke test does not establish handwriting accuracy. Check a handwritten sample separately. For UI changes, create the synthetic window preview with `INKRELAY_PREVIEW="$PWD/docs/editor.png" swift test -c release --filter testPreview`. Review the image before committing it.
 
+## Large notebook benchmark
+
+Run the benchmark alone in a release build so the process memory high-water mark excludes other tests.
+
+```sh
+INKRELAY_BENCHMARK=1 swift test -c release --filter testLargeNotebook
+```
+
+The test creates a synthetic 100-page notebook with dense ink, types on page 50 and checks 12 recovery checkpoints and autosaves. It measures text insertion, recovery and saving separately on the main actor. It also checks file growth, backup count and restoration into an unnamed notebook. Peak resident memory includes the test runner and fixture creation. Compare repeated runs on the same Mac. These local timings exclude window rendering. CI does not enforce a time threshold.
+
 ## Independent format check
 
 Use a separate checkout of [Supernote Editor](https://github.com/troussos/supernote-editor) and Python 3.12. This is the same backend and revision used in CI.

@@ -83,6 +83,8 @@ The editor polls modification time, byte count and file number every three secon
 
 On save, [Storage.swift](../Sources/MantaKit/Storage.swift) takes an advisory lock and compares the file against the original bytes, even when the timestamp did not change. It writes and checks a backup, stages the edited file beside the destination, verifies it, checks the original once more and uses a same-volume rename. The replacement file is owner-only. Custom attributes and permissions are not preserved.
 
+The verifier compares an already parsed snapshot to the local file in chunks of at most 256 KiB, checking the length, file identity and change time as well as the bytes. Backups, recovery notebooks and exports use a private sibling file while writing. After a byte comparison, an exclusive rename publishes a new file without replacing an existing one. A failed write or verification removes the temporary file. Abrupt process termination can leave a hidden temporary file, which the backup browser ignores.
+
 An external writer can ignore the lock or race the last check. A disconnected tablet may also upload later. Wait for one device to finish before editing on another. No network service or cloud conflict resolver runs inside InkRelay.
 
 ## Recovery

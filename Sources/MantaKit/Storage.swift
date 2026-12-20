@@ -14,10 +14,75 @@ public enum Storage {
         return try Notebook(Data(contentsOf: url))
     }
 
+    /// Check a previously parsed snapshot without allocating another notebook.
+    /// Refuse a symlink, truncation or a replaced path during the comparison.
+    package static func matches(_ note: Notebook, at url: URL) throws -> Bool {
+        let fd = open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(fd) }
+        var start = stat()
+        guard fstat(fd, &start) == 0, start.st_mode & S_IFMT == S_IFREG,
+            start.st_size == note.bytes.count
+        else { return false }
+        let equal = try note.bytes.withUnsafeBytes { expected in
+            guard let base = expected.baseAddress else { return false }
+            var buffer = [UInt8](repeating: 0, count: min(256 * 1024, expected.count))
+            return try buffer.withUnsafeMutableBytes { chunk in
+                guard let bufferStart = chunk.baseAddress else { return false }
+                var offset = 0
+                while offset < expected.count {
+                    let n = Darwin.read(fd, bufferStart, min(chunk.count, expected.count - offset))
+                    if n < 0 {
+                        if errno == EINTR { continue }
+                        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                    }
+                    guard n > 0, memcmp(bufferStart, base.advanced(by: offset), n) == 0
+                    else { return false }
+                    offset += n
+                }
+                return true
+            }
+        }
+        var end = stat()
+        return equal && lstat(url.path, &end) == 0 && start.st_dev == end.st_dev
+            && start.st_ino == end.st_ino && start.st_size == end.st_size
+            && start.st_ctimespec.tv_sec == end.st_ctimespec.tv_sec
+            && start.st_ctimespec.tv_nsec == end.st_ctimespec.tv_nsec
+    }
+
+    /// Only a complete, verified file may appear under a notebook name.
+    /// Create the private sibling exclusively before taking ownership of cleanup.
+    static func stage(
+        _ note: Notebook, nextTo url: URL,
+        write: (FileHandle, Data) throws -> Void = { try $0.write(contentsOf: $1) }
+    ) throws -> URL {
+        let staged = url.deletingLastPathComponent().appendingPathComponent(".inkrelay-" + UUID().uuidString)
+        let fd = open(staged.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do {
+            try write(handle, note.bytes)
+            try handle.close()
+            guard try matches(note, at: staged) else { throw NoteError.verification }
+            return staged
+        } catch {
+            try? handle.close()
+            unlink(staged.path)
+            throw error
+        }
+    }
+
+    package static func writeNew(_ note: Notebook, to url: URL) throws {
+        let staged = try stage(note, nextTo: url)
+        guard renamex_np(staged.path, url.path, UInt32(RENAME_EXCL)) == 0 else {
+            let error = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            unlink(staged.path)
+            throw error
+        }
+    }
+
     public static func export(_ note: Notebook, to url: URL) throws {
-        let copy = try note.withNewIdentity()
-        try copy.bytes.write(to: url, options: .withoutOverwriting)
-        guard try read(url).bytes == copy.bytes else { throw NoteError.verification }
+        try writeNew(note.withNewIdentity(), to: url)
     }
 
     /// Lock cooperating local writers, then compare actual bytes, not dates.
@@ -40,23 +105,22 @@ public enum Storage {
         defer { try? handle.close() }
         guard flock(handle.fileDescriptor, LOCK_EX | LOCK_NB) == 0 else { throw NoteError.conflict }
         defer { flock(handle.fileDescriptor, LOCK_UN) }
-        guard try read(url).bytes == base.bytes else { throw NoteError.conflict }
+        guard try matches(base, at: url) else { throw NoteError.conflict }
         let manager = FileManager.default
         try manager.createDirectory(
             at: backupFolder, withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
-        try base.bytes.write(to: backup, options: .withoutOverwriting)
-        guard try read(backup).bytes == base.bytes else { throw NoteError.verification }
+        try writeNew(base, to: backup)
 
-        // Stage next to the destination so the final rename stays on one volume.
-        let staging = url.deletingLastPathComponent().appendingPathComponent(".inkrelay-" + UUID().uuidString)
-        try note.bytes.write(to: staging, options: .withoutOverwriting)
-        defer { try? manager.removeItem(at: staging) }
-        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staging.path)
-        guard try read(staging).bytes == note.bytes else { throw NoteError.verification }
-        guard try read(url).bytes == base.bytes else { throw NoteError.conflict }
-        guard rename(staging.path, url.path) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        let staged = try stage(note, nextTo: url)
+        do {
+            guard try matches(base, at: url) else { throw NoteError.conflict }
+            guard rename(staged.path, url.path) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        } catch {
+            unlink(staged.path)
+            throw error
         }
         return backup
     }

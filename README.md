@@ -108,7 +108,9 @@ Zoom changes only the Mac view. The Manta page stays at 1920 × 2560 pixels, wit
 
 Autosave is **on by default**. After the first change, InkRelay saves the open file within 30 seconds, including text still being typed. Use **InkRelay → Settings** (⌘,) or the **Autosave** menu in the status bar to turn it off or choose 5, 15, 30, 60, 120 or 300 seconds. The status bar shows the last successful autosave or explains why a change is still unsaved.
 
-InkRelay checks for local changes while you work and compares the open file again when you return to the app. If the file changes on disk while you are editing, saving pauses. Use **Export Copy** to preserve your edits before reloading. Moving or erasing ink also pauses autosave because it removes stroke history. Choose **Save** to confirm or **Export Copy** to keep a separate version.
+InkRelay checks for local changes while you work and compares the open file again when you return to the app. If the file changes on disk while you are editing, saving pauses. Use **Export Copy** to preserve your edits before reloading. Moving, duplicating or erasing ink pauses autosave because it removes stroke history for that page. On pages with editable text, the Ink panel explains why these tools are locked. Use the Manta to erase individual strokes. Choose **Save** to confirm or **Export Copy** to keep a separate version.
+
+InkRelay verifies each new backup, recovery notebook and exported copy before it appears with its final filename. If a write fails, check available disk space and folder permissions before retrying.
 
 To experiment without changing the synced file, duplicate it first. **Export Copy** leaves the original open with its current autosave setting. View local backups under **File → Browse Backups & Drafts…**.
 

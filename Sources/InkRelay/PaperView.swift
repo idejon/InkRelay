@@ -23,7 +23,7 @@ struct PaperView: View {
                             overlay(selection.rect, scale, .lagoon)
                         }
                         if let destination = model.destination { overlay(destination.rect, scale, .orange) }
-                        if model.tool != .text, let drag { overlay(drag, 1, .lagoon) }
+                        if model.tool != .text, !model.inkProtected, let drag { overlay(drag, 1, .lagoon) }
                     }
                     .contentShape(Rectangle())
                     .gesture(
@@ -142,12 +142,22 @@ struct Inspector: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Label(model.tool.rawValue, systemImage: model.tool.icon).font(.title3.weight(.semibold))
-                Text(model.tool.hint).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Divider()
-                switch model.tool {
-                case .text: EmptyView()
-                case .ink: inkTools
-                case .recognize: recognitionTools
+                if model.inkProtected {
+                    Label("Ink protected", systemImage: "lock").font(.headline)
+                    Text(
+                        "This page contains editable text. Use your Manta to erase individual strokes, or switch to Text to edit the words."
+                    )
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button("Switch to Text") { model.switchTo(.text) }
+                } else {
+                    Text(model.tool.hint).foregroundStyle(.secondary).fixedSize(
+                        horizontal: false, vertical: true)
+                    Divider()
+                    switch model.tool {
+                    case .text: EmptyView()
+                    case .ink: inkTools
+                    case .recognize: recognitionTools
+                    }
                 }
                 if model.selection != nil {
                     Button("Clear Selection") { if model.leaveDraft() { model.clear() } }
@@ -190,7 +200,7 @@ struct Inspector: View {
     @ViewBuilder var inkTools: some View {
         Label("Flattened ink", systemImage: "exclamationmark.triangle").font(.headline).foregroundStyle(
             .orange)
-        Text("Edited pages lose individual stroke erasing. Pages with native text are protected.")
+        Text("Saving an ink edit removes individual stroke erasing for the entire page.")
             .foregroundStyle(.secondary)
         if let selection = model.selection {
             if let destination = model.destination {

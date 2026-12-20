@@ -3,6 +3,60 @@ import XCTest
 @testable import MantaKit
 
 final class NotebookTests: XCTestCase {
+    func testFileComparisonChecksEveryChunkAndRejectsLinks() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("Compare.note")
+        let seed = try Fixture.make()
+        var bytes = seed.bytes
+        bytes.add(Data(repeating: 42, count: 700_000))
+        bytes.finish(seed.footer)
+        let note = try Notebook(bytes)
+        try bytes.write(to: file)
+        XCTAssertTrue(try Storage.matches(note, at: file))
+        for position in [0, 262143, 262144, bytes.count / 2, bytes.count - 1] {
+            var other = bytes
+            other[position] ^= 1
+            try other.write(to: file)
+            XCTAssertFalse(try Storage.matches(note, at: file))
+        }
+        try bytes.dropLast().write(to: file)
+        XCTAssertFalse(try Storage.matches(note, at: file))
+        try (bytes + Data([0])).write(to: file)
+        XCTAssertFalse(try Storage.matches(note, at: file))
+        try bytes.write(to: file)
+        let link = root.appendingPathComponent("Link.note")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        XCTAssertThrowsError(try Storage.matches(note, at: link))
+        XCTAssertThrowsError(try Storage.save(note.addingPage(), base: note, to: link, backupFolder: root))
+        XCTAssertEqual(try Storage.read(file).bytes, bytes)
+    }
+
+    func testFailedWritesNeverPublishAnIncompleteNotebook() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("Backup.note")
+        let note = try Fixture.make()
+        XCTAssertThrowsError(
+            try Storage.stage(note, nextTo: url) { handle, bytes in
+                try handle.write(contentsOf: bytes.prefix(100))
+                throw POSIXError(.ENOSPC)
+            }
+        ) { XCTAssertEqual(($0 as? POSIXError)?.code, .ENOSPC) }
+        XCTAssertThrowsError(
+            try Storage.stage(note, nextTo: url) { handle, bytes in
+                try handle.write(contentsOf: bytes.dropLast())
+            }
+        ) { XCTAssertEqual($0 as? NoteError, .verification) }
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+        try Storage.writeNew(note, to: url)
+        XCTAssertThrowsError(try Storage.writeNew(note.addingPage(), to: url))
+        XCTAssertEqual(try Storage.read(url).bytes, note.bytes)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["Backup.note"])
+    }
+
     func testRunBoundariesAndEveryTone() throws {
         for n in [1, 2, 127, 128, 129, 255, 256, 257, 16383, 16384, 16385, 32769] {
             let bytes = [UInt8](repeating: 98, count: n) + Array(UInt8.min...UInt8.max)

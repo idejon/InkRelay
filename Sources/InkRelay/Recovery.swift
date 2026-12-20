@@ -113,11 +113,8 @@ final class DraftStore {
             throw NoteError.invalid("Draft exceeds the recovery size limit.")
         }
         let url = folder.appendingPathComponent(id.uuidString + ".note")
+        if previous != id { try Storage.writeNew(note, to: url) }
         do {
-            if previous != id {
-                try note.bytes.write(to: url, options: .withoutOverwriting)
-                guard try Storage.read(url).bytes == note.bytes else { throw NoteError.verification }
-            }
             try payload.write(to: folder.appendingPathComponent("draft.json"), options: .atomic)
         } catch {
             if previous != id { try? manager.removeItem(at: url) }

@@ -104,6 +104,7 @@ final class Workspace: ObservableObject {
     var changed: Bool { snapshot?.note.bytes != base?.bytes }
     var canUndo: Bool { writing?.history.canUndo == true || (!hasDraft && !undoStack.isEmpty) }
     var canRedo: Bool { writing?.history.canRedo == true || (!hasDraft && !redoStack.isEmpty) }
+    var inkProtected: Bool { tool == .ink && page?.boxes.isEmpty == false }
     var needsInkConfirmation: Bool { snapshot?.note.hasFlattenedInk ?? false }
     var hasDraft: Bool {
         if formattingChanged || (!draft.isEmpty && writing?.moved == true) { return true }
@@ -197,8 +198,7 @@ final class Workspace: ObservableObject {
         }
         var note = try Storage.read(entry.file)
         let index = entry.draft?.page ?? pageIndex
-        let restoredPage = try note.page(index)
-        _ = try note.image(index)
+        let restoredPage = try note.renderedPage(index).page
         let text = entry.draft?.text
         let anchor = try text?.anchor()
         let box = restoredPage.boxes.first { $0.id == text?.boxID }
@@ -483,8 +483,9 @@ final class Workspace: ObservableObject {
         pageError = nil
         guide = nil
         do {
-            page = try snapshot?.note.page(index)
-            image = try snapshot?.note.image(index)
+            let rendered = try snapshot?.note.renderedPage(index)
+            page = rendered?.page
+            image = rendered?.image
             if let page { guide = try? snapshot?.note.writingGuide(for: page) }
             if ready { readyToType() }
         } catch {
@@ -553,6 +554,7 @@ final class Workspace: ObservableObject {
     }
 
     func select(start: CGPoint, end: CGPoint) {
+        guard !inkProtected else { return }
         // Reject invalid gesture coordinates before any floating-point to Int
         // conversion, and before committing or clearing the current draft.
         guard (0...CGFloat(Canvas.width)).contains(start.x),
@@ -938,9 +940,9 @@ final class Workspace: ObservableObject {
             var savedImage: CGImage?
             var savedBox: TextBox?
             if let editing {
-                let page = try saved.page(number)
+                let (page, preview) = try saved.renderedPage(number)
                 savedPage = page
-                savedImage = try saved.image(number)
+                savedImage = preview
                 if !draft.isEmpty {
                     savedBox = page.boxes.first {
                         $0.region.x == editing.anchor.x && $0.region.y == editing.anchor.y && $0.text == draft
@@ -1050,7 +1052,9 @@ final class Workspace: ObservableObject {
     func observeFile(verifyContents: Bool = false) {
         guard let source, let base, !conflict, !showingSearch else { return }
         let last = date(source)
-        guard verifyContents || last != observedDate else { return }
+        if last == observedDate {
+            guard verifyContents, (try? Storage.matches(base, at: source)) != true else { return }
+        }
         guard let latest = try? Storage.read(source) else {
             status = "Waiting for a readable file"
             return

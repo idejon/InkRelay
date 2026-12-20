@@ -112,6 +112,7 @@ struct Editor: View {
             } primaryAction: {
                 model.addPage()
             }
+            .fixedSize()
             .help("Add a page with \(model.newPageTemplate.title)  ⇧⌘N")
             .accessibilityLabel("Add Page")
             Divider().frame(height: 20)

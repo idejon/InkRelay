@@ -274,7 +274,16 @@ public struct Notebook: Sendable {
     }
 
     public func image(_ index: Int, includePaper: Bool = true, hidingText id: Int? = nil) throws -> CGImage {
-        let p = try page(index)
+        try render(page(index), includePaper: includePaper, hidingText: id)
+    }
+
+    /// Use a single decoded main layer for the editor and its preview.
+    package func renderedPage(_ index: Int) throws -> (page: Page, image: CGImage) {
+        let decoded = try page(index)
+        return (decoded, try render(decoded, includePaper: true, hidingText: nil))
+    }
+
+    private func render(_ p: Page, includePaper: Bool, hidingText id: Int?) throws -> CGImage {
         var output = [UInt8](repeating: 255, count: Canvas.count)
         for name in try p.visibleLayers().reversed() {
             if name == "BGLAYER" && !includePaper { continue }
