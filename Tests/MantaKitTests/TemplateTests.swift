@@ -178,6 +178,73 @@ final class TemplateTests: XCTestCase {
         XCTAssertEqual(editor.newPageTemplate, .white)
     }
 
+    @MainActor
+    func testSharedPaperAfterInsertionDeletionAndSave() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let choices =
+            try env["INKRELAY_PAGE_SAMPLE"].map {
+                try Storage.read(URL(fileURLWithPath: $0)).embeddedTemplates()
+            } ?? []
+        let lines = choices.first { $0.id == "style_9mm_ruled_line_a5x2" }
+        let ruled = try lines ?? Fixture.make(ruled: true).template(on: 0)
+        let calendar = choices.first { $0.id == "style_weekly_calendar_a5x2" }
+        let id = UUID().uuidString
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        let w = Workspace(
+            defaults: defaults, backups: folder.appendingPathComponent("Backups"),
+            startupFile: folder.appendingPathComponent("Startup.json"))
+        defer {
+            w.autosave.cancel()
+            defaults.removePersistentDomain(forName: id)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let file = folder.appendingPathComponent("Paper.note")
+        let initial = try Notebook.newMeeting().changingTemplate(on: 0, to: ruled)
+            .addingPage().addingPage(template: ruled)
+        try initial.bytes.write(to: file)
+        w.open(file, addToRecents: false)
+        let first = try XCTUnwrap(w.writing?.view)
+        let middle = calendar == nil ? "ruled lines" : "a weekly calendar"
+        first.insertText(
+            "Paper check\n1. This page should have ruled lines.\n2. The next page should show \(middle).\n3. The last page should have a white background.",
+            replacementRange: first.selectedRange())
+        w.save()
+        let original = try Storage.read(file)
+        let untouched = try original.page(0)
+        w.changeTemplate(on: 2, to: .white)
+        w.insertPage(at: 1, template: calendar ?? ruled)
+        w.deletePage(at: 2)
+        w.navigate(2)
+        let last = try XCTUnwrap(w.writing?.view)
+        let instructions =
+            "Pen check\nDraw two separate horizontal lines below.\nLift the pen between lines. Leave both in place.\nSync this notebook back to the Mac."
+        last.insertText(instructions, replacementRange: last.selectedRange())
+        w.autosaveNow()
+        XCTAssertTrue(w.safeToClose, w.autosaveError ?? "")
+        let saved = try Storage.read(file)
+        XCTAssertEqual(saved.fileID, original.fileID)
+        XCTAssertEqual(saved.pageCount, 3)
+        XCTAssertEqual(try saved.template(on: 0), ruled)
+        XCTAssertEqual(try saved.template(on: 1), calendar ?? ruled)
+        XCTAssertEqual(try saved.template(on: 2), .white)
+        XCTAssertEqual(try saved.page(0).metadata.bytes, untouched.metadata.bytes)
+        XCTAssertTrue(try saved.page(0).main == untouched.main)
+        XCTAssertEqual(try saved.page(0).paths.records, untouched.paths.records)
+        XCTAssertEqual(try saved.page(2).metadata["PAGEID"], try original.page(2).metadata["PAGEID"])
+        XCTAssertEqual(try saved.page(2).boxes.map(\.text), [instructions])
+        XCTAssertTrue(try saved.page(1).main.allSatisfy { $0 == Canvas.clear })
+        let ids = try (0...2).map { try saved.page($0).metadata["PAGEID"] }
+        XCTAssertEqual(Set(ids).count, 3)
+        XCTAssertFalse(ids.contains(try original.page(1).metadata["PAGEID"]))
+        if let path = env["INKRELAY_TEMPLATE_CHECK"] {
+            guard lines != nil, calendar != nil
+            else { return XCTFail("Choose a Manta sampler with weekly calendar and 9 mm ruled paper.") }
+            try Storage.writeNew(saved, to: URL(fileURLWithPath: path))
+        }
+    }
+
     func testLocalBackgroundRoundTrip() throws {
         guard let path = ProcessInfo.processInfo.environment["INKRELAY_PAGE_SAMPLE"] else {
             throw XCTSkip("Optional read-only device notebook with two built-in templates")
@@ -194,6 +261,24 @@ final class TemplateTests: XCTestCase {
         XCTAssertEqual(try restored.page(0).paths.records, try note.page(0).paths.records)
         XCTAssertEqual(try restored.template(on: 0), first)
         XCTAssertEqual(try restored.template(on: note.pageCount), first)
-        XCTAssertEqual(try Data(contentsOf: url), note.bytes)
+        // Exercise every live background on pages that already contain real ink.
+        for index in 0..<note.pageCount {
+            let before = try note.page(index)
+            let paper = try note.template(on: index)
+            let alternative = try XCTUnwrap(choices.first { $0 != paper })
+            let revised = try note.changingTemplate(on: index, to: alternative)
+                .insertingPage(at: index, template: paper).deletingPage(at: index)
+            let reopened = try Notebook(revised.bytes)
+            let after = try reopened.page(index)
+            XCTAssertEqual(after.metadata["PAGEID"], before.metadata["PAGEID"])
+            XCTAssertTrue(after.main == before.main)
+            XCTAssertTrue(after.paths.records == before.paths.records)
+            XCTAssertEqual(try reopened.template(on: index), alternative)
+            for other in 0..<note.pageCount where other != index {
+                let key = "PAGE\(other + 1)"
+                XCTAssertEqual(reopened.footer[key], note.footer[key])
+            }
+        }
+        XCTAssertTrue(try Data(contentsOf: url) == note.bytes)
     }
 }

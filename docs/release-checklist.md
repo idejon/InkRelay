@@ -58,6 +58,21 @@ Both versions added 493,135 bytes and retained two backups totaling 85,165,603 b
 
 Separate local tests used a read-only directory and process file-size limits to interrupt backup and replacement writes. All three left the original byte-identical. After the fix, failed writes left no partial files. A full volume and sudden power loss remain untested.
 
+## Interrupted saves and templates
+
+On December 20, 2026, an instrumented 0.6.2 background build ran with isolated settings and temporary notebooks on macOS 27.3. A test driver stopped the child process at each boundary, sent SIGKILL and launched a fresh process to inspect recovery.
+
+| Interruption | Observed on relaunch |
+| --- | --- |
+| Typing after the first checkpoint | An untitled meeting reopened through recovery on page two with its bold text. |
+| Before backup, after backup, before replacement | The original stayed byte-identical. The recovery draft included the final edit made since the timer fired. |
+| After replacement, before cleanup | The new file and the offered draft contained the same final text. |
+| During cleanup, after autosave, after explicit draft cleanup | No incomplete draft was offered. The saved files reopened correctly. |
+
+The independent verifier accepted all 11 saved or recovered notebooks. This exercise used the packaged editor and storage code with a background test entry point. Repeat with the normal Finder launch and discard dialog before release. A forced quit does not simulate power loss.
+
+The local template test changed backgrounds on a three-page Manta sample, inserted and removed pages, then checked foreground pixels, paths and untouched page references. A separate new meeting rendered with ruled paper, a weekly calendar and white paper in that order. Physical confirmation is pending.
+
 ## Protect the user's work
 
 - [ ] Force quit the packaged app during typing and at multiple stages of a save. Recover an untitled meeting, then verify discard clears its local draft.

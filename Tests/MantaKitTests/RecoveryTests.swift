@@ -185,6 +185,79 @@ final class RecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testSaveProtectsEditsMadeSinceTheLastCheckpoint() async throws {
+        try await fixture { folder, make in
+            let url = folder.appendingPathComponent("Review.note")
+            let original = try Notebook.newMeeting()
+            try original.bytes.write(to: url)
+            let editor = make()
+            editor.open(url, addToRecents: false)
+            let session = try XCTUnwrap(editor.writing)
+            let view = session.view
+            view.insertText("Initial draft", replacementRange: view.selectedRange())
+            editor.checkpointDraft()
+            let reader = make()
+            let first = try XCTUnwrap(reader.recovery?.pending().first)
+            // Block the backup before the next timer tick.
+            try Data().write(to: editor.backups)
+            for automatic in [false, true] {
+                let text = automatic ? "Autosave edit" : "Manual edit"
+                view.selectAll(nil)
+                view.insertText(text, replacementRange: view.selectedRange())
+                if automatic { editor.autosaveNow() } else { editor.save() }
+                XCTAssertNotNil(editor.autosaveError)
+                let entry = try XCTUnwrap(reader.recovery?.pending().first)
+                XCTAssertEqual(entry.file, first.file)
+                XCTAssertEqual(entry.draft?.text?.string, text)
+                XCTAssertTrue(try Data(contentsOf: url) == original.bytes)
+            }
+        }
+    }
+
+    @MainActor
+    func testFailedFirstSaveRecoversWithoutWaitingForTimer() async throws {
+        try await fixture { folder, make in
+            let editor = make()
+            editor.newMeeting()
+            let view = try XCTUnwrap(editor.writing?.view)
+            view.insertText("Action items", replacementRange: view.selectedRange())
+            XCTAssertTrue(editor.finishWriting())
+            let destination = folder.appendingPathComponent("Taken.note")
+            try Data([7]).write(to: destination)
+            XCTAssertThrowsError(try editor.writeExport(to: destination, addToRecents: false))
+            XCTAssertEqual(try Data(contentsOf: destination), Data([7]))
+            let reader = make()
+            let entry = try XCTUnwrap(reader.recovery?.pending().first)
+            try reader.restoreCopy(entry, pageIndex: 0)
+            XCTAssertNil(reader.source)
+            XCTAssertEqual(reader.page?.boxes.first?.text, "Action items")
+            reader.clearRecovery()
+            XCTAssertTrue(try make().recovery?.pending().isEmpty == true)
+        }
+    }
+
+    @MainActor
+    func testInterruptedCleanupDoesNotOfferAnUnusableDraft() async throws {
+        try await fixture { folder, make in
+            let editor = make()
+            editor.newMeeting()
+            let view = try XCTUnwrap(editor.writing?.view)
+            view.insertText("Review", replacementRange: view.selectedRange())
+            editor.checkpointDraft()
+            let reader = make()
+            let entry = try XCTUnwrap(reader.recovery?.pending().first)
+            let outside = folder.appendingPathComponent("Elsewhere.note")
+            try FileManager.default.moveItem(at: entry.file, to: outside)
+            XCTAssertTrue(try reader.recovery?.pending().isEmpty == true)
+            try FileManager.default.createSymbolicLink(at: entry.file, withDestinationURL: outside)
+            reader.restoreAtLaunch { nil }
+            XCTAssertFalse(reader.showingArchive)
+            XCTAssertThrowsError(try reader.restoreCopy(entry, pageIndex: 0))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
+        }
+    }
+
+    @MainActor
     func testFailedSaveKeepsRecoveryAndSuccessfulSaveClearsIt() async throws {
         try await fixture { folder, make in
             let original = try Notebook.newMeeting()

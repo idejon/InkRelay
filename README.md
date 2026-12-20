@@ -118,7 +118,7 @@ To experiment without changing the synced file, duplicate it first. **Export Cop
 
 ### Recover a meeting
 
-InkRelay periodically saves a private recovery draft while changes are pending, even for an unnamed meeting or when notebook autosave is off. A checkpoint is scheduled two seconds after the first change. The most recent keystrokes can be lost if the app stops before the next checkpoint finishes.
+InkRelay periodically saves a private recovery draft while changes are pending, even for an unnamed meeting or when notebook autosave is off. A checkpoint is scheduled two seconds after the first change. InkRelay also tries to capture the latest edits before each manual save, autosave and first export of an untitled meeting. The most recent keystrokes can be lost if the app stops before the next checkpoint finishes.
 
 After an interruption, InkRelay offers the **Backups & Drafts** browser. You can also open it from **File**. Select a version to preview pages. Unsaved text appears separately because it may be too long to fit on the page. Choose **Restore as New Notebook**, review the contents and save with a new filename. The original stays in place. Cancel leaves recovery drafts available for later.
 

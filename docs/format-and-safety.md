@@ -96,6 +96,10 @@ An external writer can ignore the lock or race the last check. A disconnected ta
 
 [DraftStore](../Sources/InkRelay/Recovery.swift) writes into a session directory under `~/Library/Application Support/InkRelay/Recovery`. Each checkpoint writes and verifies a new baseline only when the notebook revision changes. It atomically replaces a small manifest with the baseline identifier, page, draft text, location, formatting and ink warning. A crash before replacement leaves the previous manifest usable. A newly created baseline can remain unreferenced if a write is interrupted. Invalid manifests are skipped. Checkpoints wait for input method composition to finish and have a 16 MiB manifest limit. Keep the recovery directory private.
 
+Before writing a notebook, InkRelay attempts another checkpoint to cover edits since the timer fired. Failure to create that checkpoint still allows a save to a writable destination. If the app stops after the final rename but before cleanup, the recovery browser may also offer the just-saved content. Compare the saved notebook before restoring a separate copy.
+
+Cleanup removes the draft manifest first. The browser skips missing, empty, oversized and symlinked baseline files. A forced quit can leave an unreferenced baseline in the private draft folder or a hidden `.inkrelay-*` staging file beside a destination. Neither is offered as a complete recovery draft.
+
 Recovery is separate from notebook autosave. It cannot recover edits made before the first successful checkpoint or changes made after the latest one. A recovered draft stays local until a successful save or deliberate discard. Discarding a recovery draft does not remove backups.
 
 Each manual save keeps a backup. Within one open session, autosave keeps the first pre-save backup and the most recent rollback point. An older intermediate backup is removed only if it still matches the corresponding bytes of the notebook. Treat these files as confidential and monitor disk use, especially if you choose short intervals.

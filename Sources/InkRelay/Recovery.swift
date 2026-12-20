@@ -140,16 +140,25 @@ final class DraftStore {
                 let file = folder.appendingPathComponent("draft.json")
                 guard
                     let info = try? file.resourceValues(forKeys: [
-                        .fileSizeKey, .isSymbolicLinkKey, .contentModificationDateKey,
+                        .fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey,
                     ]),
-                    info.isSymbolicLink != true, let size = info.fileSize, size <= 16 << 20,
+                    info.isRegularFile == true, info.isSymbolicLink != true, let size = info.fileSize,
+                    size <= 16 << 20,
                     let data = try? Data(contentsOf: file),
                     let record = try? JSONDecoder().decode(DraftRecord.self, from: data),
                     (0..<5000).contains(record.page)
                 else { return nil }
-                return ArchiveEntry(
+                let entry = ArchiveEntry(
                     id: folder, title: record.title, date: info.contentModificationDate ?? .distantPast,
                     draft: record)
+                // Older builds could leave a manifest behind during cleanup.
+                guard
+                    let baseline = try? entry.file.resourceValues(forKeys: [
+                        .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey,
+                    ]), baseline.isRegularFile == true, baseline.isSymbolicLink != true,
+                    let size = baseline.fileSize, (1...Notebook.limit).contains(size)
+                else { return nil }
+                return entry
             }.sorted { $0.date > $1.date }
     }
 
@@ -175,9 +184,17 @@ final class DraftStore {
         guard info.isDirectory == true, info.isSymbolicLink != true else { throw NoteError.verification }
         let manifest = folder.appendingPathComponent("draft.json")
         let file = folder.appendingPathComponent(notebook.uuidString + ".note")
-        if manager.fileExists(atPath: file.path) { try manager.removeItem(at: file) }
-        try manager.removeItem(at: manifest)
+        // Retire the manifest first. A kill between removals must never advertise
+        // an incomplete draft. unlink also refuses to recursively remove directories.
+        try unlinkFile(manifest)
+        try unlinkFile(file)
         _ = rmdir(folder.path)
+    }
+
+    private func unlinkFile(_ file: URL) throws {
+        if unlink(file.path) != 0 && errno != ENOENT {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
     }
 
     func finish() throws {

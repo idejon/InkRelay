@@ -927,6 +927,9 @@ final class Workspace: ObservableObject {
             return
         }
         autosave.cancel()
+        // Cover edits since the timer fired, before rendering or touching the file.
+        // A recovery failure must not prevent saving to a writable destination.
+        checkpointDraft()
         do {
             if shouldContinue { try paginate() }
             guard let current = snapshot else { return }
@@ -1023,6 +1026,7 @@ final class Workspace: ObservableObject {
         guard let snapshot, url.pathExtension.lowercased() == "note" else {
             throw NoteError.invalid("Use the .note extension.")
         }
+        if meeting { checkpointDraft() }
         try Storage.export(snapshot.note, to: url)
         guard meeting else {
             status = "Exported a copy • original still open"
