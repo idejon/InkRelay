@@ -258,9 +258,36 @@ final class RecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testRecoveryRetainsContinuedPagesAndNewDraft() async throws {
+        try await fixture { folder, make in
+            let editor = make()
+            editor.newMeeting()
+            let session = try XCTUnwrap(editor.writing)
+            let lines = (1...71).map { "• Item \($0)" }.joined(separator: "\n")
+            session.view.insertText(lines, replacementRange: session.view.selectedRange())
+            XCTAssertTrue(editor.finishWriting())
+            XCTAssertGreaterThan(editor.count, 1)
+            let active = try XCTUnwrap(editor.writing)
+            active.view.insertText(" in progress", replacementRange: active.view.selectedRange())
+            editor.checkpointDraft()
+            let next = make()
+            try next.restoreCopy(try XCTUnwrap(next.recovery?.pending().first), pageIndex: 0)
+            XCTAssertEqual(next.number, editor.number)
+            XCTAssertEqual(next.draft, editor.draft)
+            XCTAssertTrue(next.finishWriting())
+            let url = folder.appendingPathComponent("Restored.note")
+            try next.writeExport(to: url, addToRecents: false)
+            let note = try Storage.read(url)
+            let recovered = try (0..<note.pageCount).map { try XCTUnwrap(note.page($0).boxes.first?.text) }
+            XCTAssertEqual(recovered.joined(separator: "\n"), lines + " in progress")
+        }
+    }
+
+    @MainActor
     func testRecoveryKeepsDraftTooLongToSave() async throws {
         try await fixture { folder, make in
             let editor = make()
+            editor.autoContinue = false
             editor.newMeeting()
             let session = try XCTUnwrap(editor.writing)
             let text = String(repeating: "Follow up on this item.\\n", count: 140)

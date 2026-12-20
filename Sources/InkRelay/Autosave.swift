@@ -68,6 +68,15 @@ struct SavingSettings: View {
                 Text("Turn this off to clear the saved location and start on the welcome screen.")
             }
             Section {
+                Toggle("Continue typing on a new page", isOn: $workspace.autoContinue)
+            } header: {
+                Text("Writing")
+            } footer: {
+                Text(
+                    "When you reach the bottom, insert a page with the same template. Later pages stay in order."
+                )
+            }
+            Section {
                 Toggle("Automatically save open notebooks", isOn: $autosave.enabled)
                 Picker("Save changes every", selection: $autosave.seconds) {
                     ForEach(Autosave.intervals, id: \.self) { seconds in
@@ -82,7 +91,7 @@ struct SavingSettings: View {
                 )
             }
         }
-        .formStyle(.grouped).frame(width: 440, height: 356)
+        .formStyle(.grouped).frame(width: 440, height: 482)
     }
 }
 

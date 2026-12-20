@@ -10,6 +10,7 @@ Only the single-line replacement has completed a documented device round trip. R
 - [ ] Start on the tablet with handwriting and a text block. Move, resize and edit the text on the Mac. Verify untouched strokes remain individually erasable on the Manta. Check for hidden or duplicate text after reopening.
 - [ ] Change one of two pages sharing a ruled background. Insert a calendar page and delete a middle page. Confirm order, thumbnails, headings, links and backgrounds on both devices. Check that the other ruled page and the tablet template library stayed unchanged.
 - [ ] Test automatic saves and manual saves. Confirm one logical notebook remains in Partner. Verify an exported copy can be edited separately. Keep unverified write operations experimental or disabled if any round trip loses content.
+- [ ] Continue a numbered list across three pages, with a handwritten page after it. Check numbering, wrapping, page order, backgrounds and independently erasable strokes on the Manta. Edit the second page there, sync back and resume typing on the Mac.
 
 ## Automated coverage
 
@@ -17,6 +18,8 @@ Only the single-line replacement has completed a documented device round trip. R
 - [x] Recover an untitled meeting, a formatted draft and an overflowing block into separate documents. Retain the warning for flattened ink.
 - [x] Verify a failed backup leaves the source intact. Detect a same-timestamp file replacement with an unsaved draft.
 - [x] Find live typed text across pages, skip retired entries and verify selection after a Unicode match.
+- [x] Check automatic continuation, keyboard focus after Return, Unicode line breaks, numbering after repeated saves, opt-out, undo, redo and draft recovery.
+- [x] Verify an in-place update with unchanged size and modification time on reactivation, both with and without a local edit.
 
 ## Protect the user's work
 
@@ -34,4 +37,4 @@ Only the single-line replacement has completed a documented device round trip. R
 
 ## After the core workflow is stable
 
-Consider automatic page continuation and handwriting search. Treat simultaneous editing, third-party format conversion and editing custom PDF backgrounds as separate projects.
+Consider handwriting search. Treat simultaneous editing, third-party format conversion and editing custom PDF backgrounds as separate projects.

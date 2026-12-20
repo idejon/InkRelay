@@ -68,6 +68,11 @@ final class Workspace: ObservableObject {
             }
         }
     }
+    private let defaults: UserDefaults
+    private static let continuationKey = "writing.continuePages"
+    @Published var autoContinue: Bool {
+        didSet { defaults.set(autoContinue, forKey: Self.continuationKey) }
+    }
     private var base: Notebook?
     private struct HistoryEntry {
         let snapshot: Snapshot
@@ -119,6 +124,8 @@ final class Workspace: ObservableObject {
         defaults: UserDefaults = .standard, backups: URL? = nil, startupFile: URL? = nil,
         recoveryDelay: Duration = .seconds(2), delay: @escaping (Int) -> Duration = { .seconds($0) }
     ) {
+        self.defaults = defaults
+        autoContinue = defaults.object(forKey: Self.continuationKey) as? Bool ?? true
         recovery = startupFile.map {
             DraftStore(
                 root: $0.deletingLastPathComponent().appendingPathComponent("Recovery", isDirectory: true),
@@ -487,7 +494,17 @@ final class Workspace: ObservableObject {
         }
     }
     func leaveDraft() -> Bool {
-        if writing != nil { return finishWriting() }
+        if writing != nil {
+            // A queued page break can complete while a menu command still
+            // refers to the previous page order. Never reuse a stale index.
+            let pages = count
+            guard finishWriting() else { return false }
+            if count != pages {
+                status = "Text continued onto a new page. Select the target page again."
+                return false
+            }
+            return true
+        }
         return !hasDraft
             || confirm(
                 "Discard this text draft?", "Apply the line first to keep it in your notebook.", "Discard")
@@ -747,6 +764,13 @@ final class Workspace: ObservableObject {
             if !session.history.isUndoing && !session.history.isRedoing { self.redoStack.removeAll() }
             self.formattingChanged = session.changed && (session.styled || session.styleData != nil)
             self.scheduleAutosave()
+            if self.autoContinue, session.overflows, !session.history.isUndoing, !session.history.isRedoing {
+                // Wait for TextKit to finish updating the caret and undo group.
+                DispatchQueue.main.async { [weak self, weak session] in
+                    guard let self, let session, self.writing === session, self.shouldContinue else { return }
+                    do { try self.paginate() } catch { self.status = error.localizedDescription }
+                }
+            }
         }
         session.finish = { [weak self, weak session] in
             guard let self, let session, self.finishWriting() else { return }
@@ -771,6 +795,40 @@ final class Workspace: ObservableObject {
 
     /// Shared by page navigation and saving. Build and verify an edit before
     /// changing the active session so failed writes leave the draft intact.
+    private var shouldContinue: Bool {
+        guard autoContinue, !conflict, !movingText, tool == .text, hasDraft,
+            let session = writing, session.overflows, !session.moved,
+            !session.view.hasMarkedText(), session.content.string == draft
+        else { return false }
+        return session.view.selectedRange() == NSRange(location: session.content.length, length: 0)
+    }
+
+    func continueOnNewPage() {
+        do { try paginate() } catch { message = error.localizedDescription }
+    }
+
+    private func paginate() throws {
+        guard let before = snapshot, let session = writing, session.overflows, hasDraft,
+            !movingText, !session.view.hasMarkedText(), session.content.string == draft
+        else { return }
+        let result = try PageContinuation.apply(
+            session.content, to: before.note, page: number, box: boxID, anchor: session.anchor)
+        var previous = before
+        if let fitting = session.lastFittingText, !fitting.isEqual(to: session.original),
+            fitting.length > 0, !session.moved,
+            let block = try? MeetingLayout.render(fitting, at: session.anchor),
+            let checkpoint = try? before.note.applying(.meeting(box: boxID, text: block), to: number)
+        {
+            previous = Snapshot(note: checkpoint)
+        }
+        let typing = session.view.typingAttributes
+        record(result.note, replacing: previous, destination: result.lastPage)
+        readyToType()
+        writing?.followCaretOnFocus = true
+        if draft.isEmpty { writing?.view.typingAttributes = typing }
+        status = "Continued on page " + String(number + 1)
+    }
+
     private func applyingDraft(to note: Notebook) throws -> Notebook {
         guard hasDraft, let session = writing else { return note }
         if let boxID, draft.isEmpty {
@@ -796,6 +854,10 @@ final class Workspace: ObservableObject {
             return true
         }
         do {
+            if shouldContinue {
+                try paginate()
+                return true
+            }
             let updated = try applyingDraft(to: before.note)
             record(updated, replacing: before)
             return true
@@ -853,7 +915,7 @@ final class Workspace: ObservableObject {
     /// The complete save runs serially on the workspace actor. No edit or
     /// external reload can interleave the disk checks and the new baseline.
     private func persist(automatic: Bool) {
-        guard let source, let base, let current = snapshot, !safeToClose else { return }
+        guard let source, let base, !safeToClose else { return }
         guard !conflict else {
             if !automatic { message = NoteError.conflict.localizedDescription }
             return
@@ -864,6 +926,8 @@ final class Workspace: ObservableObject {
         }
         autosave.cancel()
         do {
+            if shouldContinue { try paginate() }
+            guard let current = snapshot else { return }
             let updated = try applyingDraft(to: current.note)
             // Each edit has already been parsed and verified. Start a new history
             // only when the user commits a destructive ink conversion.
@@ -983,10 +1047,10 @@ final class Workspace: ObservableObject {
             modified: attrs[.modificationDate] as? Date, size: attrs[.size] as? Int,
             inode: (attrs[.systemFileNumber] as? NSNumber)?.uint64Value)
     }
-    func observeFile() {
+    func observeFile(verifyContents: Bool = false) {
         guard let source, let base, !conflict, !showingSearch else { return }
         let last = date(source)
-        guard last != observedDate else { return }
+        guard verifyContents || last != observedDate else { return }
         guard let latest = try? Storage.read(source) else {
             status = "Waiting for a readable file"
             return

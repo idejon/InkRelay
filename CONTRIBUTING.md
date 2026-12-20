@@ -36,7 +36,7 @@ python3 -m pip install numpy==2.2.6
 SNFORMAT_ROOT="$PWD/.build/supernote-editor" ./scripts/verify-interop.sh
 ```
 
-The script writes synthetic text, meeting, page-order and template notebooks in a temporary directory, checks them with `python3 -m snformat verify` and cleans up. It does not send files to a server.
+The script writes synthetic text, meeting, page-order, template and multi-page continuation notebooks in a temporary directory, checks them with `python3 -m snformat verify` and cleans up. It does not send files to a server.
 
 ## Device checks
 

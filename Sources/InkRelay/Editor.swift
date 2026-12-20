@@ -33,7 +33,7 @@ struct Editor: View {
                             Text("Esc to cancel").foregroundStyle(.secondary)
                         }.padding(.horizontal, 18).frame(height: 44)
                     } else if let session = model.writing {
-                        FormattingBar(writing: session)
+                        FormattingBar(writing: session, continuePage: model.continueOnNewPage)
                     } else {
                         TypeControls(session: nil)
                     }
@@ -62,6 +62,10 @@ struct Editor: View {
         .sheet(isPresented: $model.showingSearch) { NotebookSearchView(model: model) }
         .sheet(isPresented: $model.showingArchive) { ArchiveBrowser(model: model) }
         .onReceive(clock) { _ in model.observeFile() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) {
+            _ in
+            model.observeFile(verifyContents: true)
+        }
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first else { return false }
             model.open(url)
@@ -199,6 +203,7 @@ struct Editor: View {
             } label: {
                 Image(systemName: "chevron.left")
             }
+            .accessibilityLabel("Previous Page").help("Previous Page  ⌥⌘←")
             .disabled(model.number == 0)
             Text("\(model.number+1) / \(model.count)").monospacedDigit()
             Button {
@@ -206,6 +211,7 @@ struct Editor: View {
             } label: {
                 Image(systemName: "chevron.right")
             }
+            .accessibilityLabel("Next Page").help("Next Page  ⌥⌘→")
             .disabled(model.number + 1 >= model.count)
             Divider().frame(height: 14)
             Button {
@@ -241,6 +247,15 @@ struct PageActions: View {
     private var index: Int { target ?? model.number }
     var body: some View {
         Group {
+            if target == nil {
+                Button("Previous Page") { model.navigate(index - 1) }
+                    .keyboardShortcut(.leftArrow, modifiers: [.option, .command])
+                    .disabled(index == 0)
+                Button("Next Page") { model.navigate(index + 1) }
+                    .keyboardShortcut(.rightArrow, modifiers: [.option, .command])
+                    .disabled(index + 1 >= model.count)
+                Divider()
+            }
             Menu("Page Template", systemImage: "doc.text") {
                 TemplateActions(model: model, index: index)
             }

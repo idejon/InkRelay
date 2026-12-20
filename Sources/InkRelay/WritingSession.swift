@@ -93,7 +93,11 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
     @Published var height: Int
     private(set) var styled = false
     private var focused = false
+    var followCaretOnFocus = false
     var content: NSAttributedString { view.attributedString() }
+    // One local checkpoint lets Undo reverse a page break without discarding
+    // the rest of a meeting typed since the last autosave.
+    private(set) var lastFittingText: NSAttributedString?
     var changed: Bool { !content.isEqual(to: original) }
     var overflows: Bool { height > Canvas.height - anchor.y }
     var displayedHeight: Int { min(Canvas.height - anchor.y, max(height, anchor.height)) }
@@ -203,6 +207,7 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
             view.setSelectedRange(NSRange(location: min(index, content.length), length: 0))
         }
         syncSelection()
+        if followCaretOnFocus { view.followInsertion() }
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
@@ -215,6 +220,9 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
         let value = content
         let h = MeetingLayout.height(value, width: anchor.width)
         if height != h { height = h }
+        if !overflows && !view.hasMarkedText() {
+            lastFittingText = NSAttributedString(attributedString: value)
+        }
         syncSelection()
         update?(value.string)
         view.followInsertion()

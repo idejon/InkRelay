@@ -51,8 +51,16 @@ Choose **File → Open Recent** to switch notebooks. Press **⌘F** to search ty
 2. Click to move the cursor, or drag across text to select it. Text wraps automatically. On regularly ruled templates, new text follows the line spacing. You can also drag across blank paper to set a narrower width.
 3. Use the toolbar to style a selection or change what you type next. It includes headings, font, size, grayscale ink, bold (⌘B), italic (⌘I), underline (⌘U), strikethrough and alignment.
 4. Choose bullets, numbers or a checklist. **Return** continues the list. Press **Return** on an empty item to end it. Use **Tab** and **Shift-Tab** to indent and outdent. Use the checkmark button to toggle a task.
-5. Click elsewhere, switch pages or press ⌘Return to apply the current edit. Delete all the text in an InkRelay text block to remove it. **Add Page** (⇧⌘N) opens a blank page ready for typing. Text does not flow across pages automatically.
+5. Click elsewhere, switch pages or press ⌘Return to apply the current edit. Delete all the text in an InkRelay text block to remove it. **Add Page** (⇧⌘N) opens a blank page ready for typing.
 6. Press **⌘S** to save to the open notebook, including formatted text and new pages. For a new meeting, choose a filename and location the first time.
+
+### Continue onto the next page
+
+Keep typing at the end of a block. When the page fills, InkRelay inserts a matching page immediately after it and puts the cursor there. A long paste can add several pages. List markers and formatting carry over. A page break replaces one line ending between paragraphs. A paragraph too long for a page can split across a wrapped line.
+
+Each page stays independently editable. Shortening a paragraph leaves the next page where it is. Later pages retain their original contents. The current page’s built-in template takes precedence over the **+** button’s default.
+
+Turn off **InkRelay → Settings → Writing → Continue typing on a new page** to keep breaks manual. When a block overflows during a selection or with automatic continuation off, choose **Continue on New Page** in the formatting bar. For unsupported backgrounds, overlapping ink or a paste that needs more than 16 new pages, the draft stays in the editor. Adjust the placement or paste in smaller sections.
 
 ### Choose page templates
 
@@ -67,7 +75,7 @@ A notebook contains the backgrounds it uses and may omit others in the tablet’
 
 ### Organize pages
 
-Right-click or Control-click a thumbnail in **Pages** to insert a blank page before or after it, or choose **Delete Page…**. The command applies to the thumbnail you clicked, even when you are viewing a different page. For the current page, use the **Page** menu or right-click blank paper. The toolbar **+** button and ⇧⌘N still append a blank page at the end.
+Use **⌥⌘←** and **⌥⌘→** to move between pages. Right-click or Control-click a thumbnail in **Pages** to insert a blank page before or after it, or choose **Delete Page…**. The command applies to the thumbnail you clicked, even when you are viewing a different page. For the current page, use the **Page** menu or right-click blank paper. The toolbar **+** button and ⇧⌘N still append a blank page at the end.
 
 Check the page number in the confirmation dialog before deleting. InkRelay keeps at least one page. Use the undo and redo arrows to reverse page changes, including after autosave, while the notebook is open. Deleting a page removes it from the active notebook. Earlier file data and backups can still contain the page.
 
@@ -100,7 +108,7 @@ Zoom changes only the Mac view. The Manta page stays at 1920 × 2560 pixels, wit
 
 Autosave is **on by default**. After the first change, InkRelay saves the open file within 30 seconds, including text still being typed. Use **InkRelay → Settings** (⌘,) or the **Autosave** menu in the status bar to turn it off or choose 5, 15, 30, 60, 120 or 300 seconds. The status bar shows the last successful autosave or explains why a change is still unsaved.
 
-If the file changes on disk while you are editing, saving pauses. Use **Export Copy** to preserve your edits before reloading. Moving or erasing ink also pauses autosave because it removes stroke history. Choose **Save** to confirm or **Export Copy** to keep a separate version.
+InkRelay checks for local changes while you work and compares the open file again when you return to the app. If the file changes on disk while you are editing, saving pauses. Use **Export Copy** to preserve your edits before reloading. Moving or erasing ink also pauses autosave because it removes stroke history. Choose **Save** to confirm or **Export Copy** to keep a separate version.
 
 To experiment without changing the synced file, duplicate it first. **Export Copy** leaves the original open with its current autosave setting. View local backups under **File → Browse Backups & Drafts…**.
 

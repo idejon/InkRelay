@@ -150,6 +150,35 @@ final class AutosaveTests: XCTestCase {
     }
 
     @MainActor
+    func testInPlaceSyncWithUnchangedSizeAndDate() async throws {
+        try await withNotebook { w, url, original, _ in
+            let date = try XCTUnwrap(
+                url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+            var updated = original.bytes
+            let range = try XCTUnwrap(updated.range(of: Data("FUTURETAG:preserve".utf8)))
+            updated.replaceSubrange(range, with: Data("FUTURETAG:external".utf8))
+            XCTAssertEqual(updated.count, original.bytes.count)
+            func writeInPlace(_ bytes: Data) throws {
+                let handle = try FileHandle(forWritingTo: url)
+                try handle.write(contentsOf: bytes)
+                try handle.close()
+                try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+            }
+            try writeInPlace(updated)
+            w.observeFile(verifyContents: true)
+            XCTAssertEqual(w.snapshot?.note.bytes, updated)
+            let session = try XCTUnwrap(w.writing)
+            session.view.insertText("Local draft", replacementRange: session.view.selectedRange())
+            try writeInPlace(original.bytes)
+            w.observeFile(verifyContents: true)
+            XCTAssertTrue(w.conflict)
+            XCTAssertEqual(w.draft, "Local draft")
+            w.autosaveNow()
+            XCTAssertEqual(try Storage.read(url).bytes, original.bytes)
+        }
+    }
+
+    @MainActor
     func testSameTimestampConflictRetainsLiveDraft() async throws {
         try await withNotebook { w, url, original, _ in
             let session = try XCTUnwrap(w.writing)
@@ -195,6 +224,7 @@ final class AutosaveTests: XCTestCase {
     @MainActor
     func testOverflowAndUntitledMeetingNeverPromptDuringAutosave() async throws {
         try await withNotebook { w, url, original, _ in
+            w.autoContinue = false
             let session = try XCTUnwrap(w.writing)
             session.view.insertText(
                 String(repeating: "Line\n", count: 60), replacementRange: session.view.selectedRange())

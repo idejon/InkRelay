@@ -173,7 +173,11 @@ final class MeetingTests: XCTestCase {
 
     @MainActor
     func testOverflowAndOverlapRetainDraft() async throws {
-        let w = Workspace()
+        let id = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        defer { defaults.removePersistentDomain(forName: id) }
+        let w = Workspace(defaults: defaults)
+        w.autoContinue = false
         w.newMeeting()
         let point = CGPoint(x: 120, y: 2410)
         w.select(start: point, end: point)

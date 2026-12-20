@@ -71,9 +71,15 @@ The timer and ⌘S use the same verified save path. InkRelay builds a new snapsh
 
 The document history keeps a single checkpoint for a text session across repeated autosaves and tracks the affected page. Opening another document, saving a new meeting for the first time, or confirming a flattened ink save clears document history. Unplaced OCR results, unfinished input method composition and changes that require ink confirmation are excluded from autosave. Check the status bar after a failed write. Correct the problem and press ⌘S to retry.
 
+### Continuing a text block
+
+[PageContinuation.swift](../Sources/InkRelay/PageContinuation.swift) measures attributed text with the same TextKit layout used for rendering. It prefers paragraph boundaries and checks that a wrapped line ends on a composed character boundary. Each new page borrows the current page’s validated built-in background and uses the normal writing guide. Native page dimensions remain 1920 × 2560. The algorithm reads only the current block and never pulls text back from later pages.
+
+The workspace applies the entire edit to a temporary notebook value before publishing one history entry. A failed page insertion, unsupported template or rejected text block leaves the live draft intact. Each operation accepts up to 32,000 UTF-16 units and inserts at most 16 pages. The normal per-block byte and typography limits also apply. Continuing is a local edit. The next save still checks the original on disk.
+
 ## Local file coordination
 
-The editor polls modification time, byte count and file number every three seconds. Changes trigger a byte comparison. A different notebook ID or a change while editing pauses saves. A clean notebook with the same ID reloads automatically. Polling can miss in-place changes that preserve all three attributes. A save checks the actual bytes independently.
+The editor polls modification time, byte count and file number every three seconds. Changes trigger a byte comparison. A different notebook ID or a change while editing pauses saves. A clean notebook with the same ID reloads automatically. When the app becomes active, the editor also checks file contents even if all three attributes match. In-place changes between checks can still go unnoticed. A save checks the actual bytes independently.
 
 On save, [Storage.swift](../Sources/MantaKit/Storage.swift) takes an advisory lock and compares the file against the original bytes, even when the timestamp did not change. It writes and checks a backup, stages the edited file beside the destination, verifies it, checks the original once more and uses a same-volume rename. The replacement file is owner-only. Custom attributes and permissions are not preserved.
 

@@ -2,9 +2,11 @@ import SwiftUI
 
 struct FormattingBar: View {
     @ObservedObject var writing: WritingSession
+    let continuePage: () -> Void
     var body: some View {
         TypeControls(
-            session: writing, style: writing.current, list: writing.list, overflows: writing.overflows)
+            session: writing, style: writing.current, list: writing.list,
+            continuePage: writing.overflows ? continuePage : nil)
     }
 }
 
@@ -12,7 +14,7 @@ struct TypeControls: View {
     let session: WritingSession?
     var style: TypeRun = .body()
     var list: ListKind?
-    var overflows = false
+    var continuePage: (() -> Void)?
 
     private func tool(_ icon: String, _ label: String, _ active: Bool = false, action: @escaping () -> Void)
         -> some View
@@ -125,9 +127,9 @@ struct TypeControls: View {
             Divider()
             paragraphs
             Spacer(minLength: 3)
-            if overflows {
-                Label("Page full", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    .help("Move the last lines to a new page or reduce the text size.")
+            if let continuePage {
+                Button("Continue on New Page", systemImage: "doc.badge.plus", action: continuePage)
+                    .help("The page is full. Move overflow to a matching page.")
             }
         }
         .frame(height: 28).padding(.vertical, 8).padding(.horizontal, 16)

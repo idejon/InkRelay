@@ -20,3 +20,7 @@ PYTHONPATH="$SNFORMAT_ROOT" python3 -m snformat verify "$INKRELAY_PAGES"
 export INKRELAY_TEMPLATE="$scratch/template.note"
 swift test -c release --filter testTemplateRoundTrip "$@"
 PYTHONPATH="$SNFORMAT_ROOT" python3 -m snformat verify "$INKRELAY_TEMPLATE"
+
+export INKRELAY_CONTINUATION="$scratch/continuation.note"
+swift test -c release --filter testContinuationRoundTrip "$@"
+PYTHONPATH="$SNFORMAT_ROOT" python3 -m snformat verify "$INKRELAY_CONTINUATION"
