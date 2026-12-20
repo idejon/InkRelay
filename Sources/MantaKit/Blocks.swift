@@ -3,12 +3,16 @@ import Foundation
 public enum NoteError: LocalizedError, Equatable {
     case invalid(String)
     case unsupported(String)
+    case textOverlap
     case conflict
     case verification
 
     public var errorDescription: String? {
         switch self {
         case .invalid(let detail), .unsupported(let detail): return detail
+        case .textOverlap:
+            return
+                "This text overlaps handwriting or another text block. Choose Move Text to place it on blank paper. Your draft is still here."
         case .conflict:
             return "The original changed on disk. Export a separate copy or reopen the latest version."
         case .verification: return "The saved page did not pass verification. The original was left alone."

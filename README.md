@@ -44,6 +44,16 @@ For packaging without installation, use `./scripts/build-app.sh`. Avoid launchin
 5. Click elsewhere, switch pages or press ⌘Return to apply the current edit. Delete all the text in an InkRelay text block to remove it. **Add Page** (⇧⌘N) opens a blank page ready for typing. Text does not flow across pages automatically.
 6. Press **⌘S** to save to the open notebook, including formatted text and new pages. For a new meeting, choose a filename and location the first time.
 
+### Move typed text
+
+Click in a typed block, then choose **Move Text** beside the undo and redo arrows. The same action appears if a save or page change would place the text over handwriting.
+
+- Drag the highlighted block, or click a blank spot to place its top-left corner.
+- Pull the right handle to resize. To move and resize together, drag across a new area starting outside the block. Text wraps to the new width.
+- An occupied destination leaves the draft in place. Try another spot or press **Esc** to cancel the move and keep typing.
+
+The arrows undo and redo live typing, formatting, moves and applied page edits. A full drag counts as one action. Undoing an earlier page edit returns you to that page. For handwriting, use **Ink** and review the limitations below.
+
 ### Page zoom and full screen
 
 **Writing** starts at 125% of Fit Page in a window and 160% in full screen, limited to the available width. Use the green window button to enter full screen. The Pages sidebar starts hidden there. Toggle it with **⌥⌘S** or the sidebar button. InkRelay remembers the two sidebar positions separately during your session.
@@ -95,7 +105,7 @@ Use one writer at a time. InkRelay cannot see pending remote edits, merge confli
 | Meetings | Type paragraphs, lists and individual sentences in separate blocks | Experimental. Blocks must fit the page and avoid other main-layer content. Paste inserts plain text. |
 | Ink | Drag a rectangle, then erase or click a destination to move or duplicate | Main-layer pixels only. Saving ink edits flattens stroke history on edited pages after confirmation. Pages with native text boxes are protected. |
 | Recognize | Select handwriting, review Apple Vision's transcription, then copy or place it on blank paper | Experimental. Recognition depends on local Vision support and handwriting quality. Place the transcript on a page before saving. |
-| Review | Browse thumbnails, zoom, undo and redo applied changes | Standard portrait pages with built-in RLE backgrounds. No PDF, custom PNG template, or real-time recognition support. |
+| Review | Browse thumbnails, zoom, undo and redo text and page changes | Standard portrait pages with built-in RLE backgrounds. No PDF, custom PNG template, or real-time recognition support. |
 
 The file limit is 256 MiB. There is no Notability conversion, cloud login, network client, or telemetry in the app.
 

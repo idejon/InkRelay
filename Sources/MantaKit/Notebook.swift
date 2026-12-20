@@ -92,6 +92,22 @@ public struct Page: Sendable {
         return order.filter(visible.contains)
     }
 
+    /// A move may overlap its own source. Preview and commit use the same
+    /// reserved rectangles and main-layer pixels, excluding just that source.
+    public func validatePlacement(_ target: Region, replacing id: Int?) throws {
+        var pixels = main
+        if let id {
+            guard let old = boxes.first(where: { $0.id == id }),
+                !boxes.contains(where: { $0.id != id && $0.region.rect.intersects(old.region.rect) }),
+                !old.region.isClear(in: pixels)
+            else { throw NoteError.invalid("This text box cannot be safely replaced.") }
+            old.region.clear(&pixels)
+        }
+        guard target.isClear(in: pixels),
+            !boxes.contains(where: { $0.id != id && $0.region.rect.intersects(target.rect) })
+        else { throw NoteError.textOverlap }
+    }
+
     func edited(_ edit: Edit) throws -> (
         pixels: [UInt8], paths: PathTable, metadata: Fields, styles: TypographyIndex
     ) {
@@ -146,20 +162,8 @@ public struct Page: Sendable {
         case .meeting(let oldID, let block):
             let id = oldID ?? table.records.count
             let region = block.region
-            if let oldID {
-                guard let old = boxes.first(where: { $0.id == oldID }),
-                    !boxes.contains(where: { $0.id != oldID && $0.region.rect.intersects(old.region.rect) }),
-                    !old.region.isClear(in: ink)
-                else { throw NoteError.invalid("This text box cannot be safely replaced.") }
-                old.region.clear(&ink)
-            }
-            guard region.isClear(in: ink),
-                !boxes.contains(where: { $0.id != oldID && $0.region.rect.intersects(region.rect) })
-            else {
-                throw NoteError.invalid(
-                    "This text would cover existing ink or another box. Shorten it or drag a narrower box on blank paper."
-                )
-            }
+            try validatePlacement(region, replacing: oldID)
+            boxes.first { $0.id == oldID }?.region.clear(&ink)
             let record = try TextBox.make(
                 block.string, region: region, sequence: id + 1, paragraphSize: block.fontSize)
             guard let check = TextBox(record: record, index: id), check.text == block.string,

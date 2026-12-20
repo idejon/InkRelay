@@ -77,7 +77,11 @@ final class MeetingView: NSTextView {
 final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
     private let storage: NSTextStorage
     let view: MeetingView
-    let anchor: Region
+    @Published private(set) var anchor: Region
+    private var savedAnchor: Region
+    var moved: Bool { anchor != savedAnchor }
+    let history = UndoManager()
+    var historyChanged: (() -> Void)?
     private(set) var original: NSAttributedString
     private(set) var styleData: Data?
     let position: CGPoint?
@@ -99,6 +103,7 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
         ruleSpacing: Int? = nil
     ) {
         self.anchor = anchor
+        savedAnchor = anchor
         self.position = position
         styleData = styles
         original = TypeRun.restore(text, size: size, style: styles)
@@ -141,11 +146,48 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
         view.setSelectedRange(NSRange(location: original.length, length: 0))
         if original.length == 0 { view.typingAttributes = defaults.attributes }
         view.delegate = self
+        for name in [
+            Notification.Name.NSUndoManagerDidCloseUndoGroup, Notification.Name.NSUndoManagerDidUndoChange,
+            Notification.Name.NSUndoManagerDidRedoChange,
+        ] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(refreshHistory(_:)),
+                name: name, object: history)
+        }
         syncSelection()
+    }
+
+    // Window-wide undo actions can outlive a page or target a different notebook.
+    func undoManager(for view: NSTextView) -> UndoManager? { history }
+
+    @objc private func refreshHistory(_ notification: Notification) {
+        historyChanged?()
+    }
+
+    /// Register only the final drop, so one undo reverses the entire drag.
+    func relocate(to destination: Region) {
+        guard destination != anchor else { return }
+        let previous = anchor
+        view.breakUndoCoalescing()
+        history.registerUndo(withTarget: self) { session in session.relocate(to: previous) }
+        history.setActionName("Move Text")
+        anchor = destination
+        if previous.width != destination.width {
+            let width = CGFloat(destination.width) / MeetingLayout.density
+            view.minSize = NSSize(width: 1, height: 1)
+            view.maxSize = NSSize(width: width, height: 100000)
+            view.minSize = NSSize(width: width, height: 1)
+            view.textContainer?.containerSize = NSSize(
+                width: max(1, width - 2 * MeetingLayout.inset), height: 100000)
+            view.setFrameSize(NSSize(width: width, height: view.frame.height))
+            height = MeetingLayout.height(content, width: destination.width)
+        }
+        update?(content.string)
     }
 
     /// Keep the live text view, typing attributes, selection and undo manager.
     func markSaved(styles: Data?) {
+        savedAnchor = anchor
         original = NSAttributedString(attributedString: content)
         styleData = styles
         styled = false

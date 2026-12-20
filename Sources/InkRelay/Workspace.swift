@@ -43,6 +43,8 @@ final class Workspace: ObservableObject {
     @Published var boxID: Int?
     @Published var draft = ""
     @Published var writing: WritingSession?
+    @Published var movingText = false
+    @Published var moveHint: String?
     @Published var formattingChanged = false
     @Published var meeting = false
     @Published var message: String?
@@ -54,18 +56,23 @@ final class Workspace: ObservableObject {
     @Published var viewport = PageViewport()
     let folderAccess = FolderAccess()
     private var base: Notebook?
-    private var undoStack = [Snapshot]()
-    private var redoStack = [Snapshot]()
+    private struct HistoryEntry {
+        let snapshot: Snapshot
+        let page: Int
+    }
+    private var undoStack = [HistoryEntry]()
+    private var redoStack = [HistoryEntry]()
+    private weak var checkpointed: WritingSession?
     private var recognition: Task<Void, Never>?
     private var observedDate: Date?
     private var recognizedLine = false
     var count: Int { snapshot?.note.pageCount ?? 0 }
     var changed: Bool { snapshot?.note.bytes != base?.bytes }
-    var canUndo: Bool { !undoStack.isEmpty }
-    var canRedo: Bool { !redoStack.isEmpty }
+    var canUndo: Bool { writing?.history.canUndo == true || (!hasDraft && !undoStack.isEmpty) }
+    var canRedo: Bool { writing?.history.canRedo == true || (!hasDraft && !redoStack.isEmpty) }
     var needsInkConfirmation: Bool { snapshot?.note.hasFlattenedInk ?? false }
     var hasDraft: Bool {
-        if formattingChanged { return true }
+        if formattingChanged || (!draft.isEmpty && writing?.moved == true) { return true }
         if let boxID { return draft != page?.boxes.first(where: { $0.id == boxID })?.text }
         return !draft.isEmpty
     }
@@ -169,7 +176,7 @@ final class Workspace: ObservableObject {
         guard leaveDraft(), let before = snapshot else { return }
         do {
             let extended = try before.note.addingPage()
-            undoStack.append(before)
+            undoStack.append(HistoryEntry(snapshot: before, page: number))
             trimHistory()
             redoStack = []
             snapshot = Snapshot(note: extended)
@@ -209,6 +216,9 @@ final class Workspace: ObservableObject {
     }
     func clear() {
         writingPaper = nil
+        movingText = false
+        moveHint = nil
+        writing?.historyChanged = nil
         writing?.update = nil
         writing = nil
         formattingChanged = false
@@ -384,7 +394,7 @@ final class Workspace: ObservableObject {
     }
 
     private func record(_ note: Notebook, replacing before: Snapshot) {
-        undoStack.append(before)
+        undoStack.append(HistoryEntry(snapshot: before, page: number))
         trimHistory()
         redoStack = []
         snapshot = Snapshot(note: note)
@@ -393,29 +403,43 @@ final class Workspace: ObservableObject {
 
     private func trimHistory() {
         while undoStack.count > 1
-            && (undoStack.count > 15 || undoStack.reduce(0, { $0 + $1.note.bytes.count }) > 192 << 20)
+            && (undoStack.count > 15
+                || undoStack.reduce(0, { $0 + $1.snapshot.note.bytes.count }) > 192 << 20)
         {
             undoStack.removeFirst()
         }
     }
     func undo() {
-        guard leaveDraft(), let last = undoStack.popLast(), let current = snapshot else { return }
-        redoStack.append(current)
-        snapshot = last
-        refresh()
+        if let session = writing, session.history.canUndo {
+            session.view.breakUndoCoalescing()
+            session.history.undo()
+            return
+        }
+        guard canUndo, leaveDraft(), let last = undoStack.popLast(), let current = snapshot else { return }
+        let destination =
+            current.note.pageCount > last.snapshot.note.pageCount ? current.note.pageCount - 1 : last.page
+        redoStack.append(HistoryEntry(snapshot: current, page: destination))
+        snapshot = last.snapshot
+        refresh(at: last.page)
         readyToType()
     }
     func redo() {
-        guard leaveDraft(), let next = redoStack.popLast(), let current = snapshot else { return }
-        undoStack.append(current)
-        snapshot = next
-        refresh()
+        if let session = writing, session.history.canRedo {
+            session.history.redo()
+            return
+        }
+        guard canRedo, leaveDraft(), let next = redoStack.popLast(), let current = snapshot else { return }
+        let destination = current.note.pageCount < next.snapshot.note.pageCount ? number : next.page
+        undoStack.append(HistoryEntry(snapshot: current, page: destination))
+        trimHistory()
+        snapshot = next.snapshot
+        refresh(at: next.page)
         readyToType()
     }
-    private func refresh() {
+    private func refresh(at index: Int? = nil) {
         revision += 1
         status = changed ? "Unsaved changes" : "Watching local file"
-        show(min(number, count - 1), ready: false)
+        show(min(index ?? number, count - 1), ready: false)
         scheduleAutosave()
     }
     private func beginWriting(_ area: Region, text: String, box: TextBox? = nil, point: CGPoint? = nil) {
@@ -433,9 +457,14 @@ final class Workspace: ObservableObject {
             styles: box.flatMap { page?.styles(for: $0.id) }, position: point,
             ruleSpacing: box == nil ? guide?.spacing : nil)
         writing = session
+        session.historyChanged = { [weak self] in self?.objectWillChange.send() }
         session.update = { [weak self, weak session] string in
             guard let self, let session, self.writing === session else { return }
             self.draft = string
+            self.selection = session.anchor
+            self.moveHint = nil
+            if string.isEmpty { self.movingText = false }
+            if !session.history.isUndoing && !session.history.isRedoing { self.redoStack.removeAll() }
             self.formattingChanged = session.changed && (session.styled || session.styleData != nil)
             self.scheduleAutosave()
         }
@@ -447,6 +476,10 @@ final class Workspace: ObservableObject {
     }
 
     func cancelWriting() {
+        if movingText {
+            toggleMoveText()
+            return
+        }
         if !hasDraft
             || confirm("Discard these edits?", "This leaves the rest of your page unchanged.", "Discard")
         {
@@ -463,7 +496,7 @@ final class Workspace: ObservableObject {
         if let boxID, draft.isEmpty {
             return try note.applying(.removeMeeting(box: boxID), to: number)
         }
-        if let boxID, !session.styled, session.styleData == nil, !draft.contains("\n"),
+        if let boxID, !session.moved, !session.styled, session.styleData == nil, !draft.contains("\n"),
             let updated = try? note.applying(.replace(box: boxID, text: draft), to: number)
         {
             return updated
@@ -574,8 +607,16 @@ final class Workspace: ObservableObject {
             self.base = saved
             snapshot = Snapshot(note: saved)
             observedDate = date(source)
-            undoStack = []
-            redoStack = []
+            if current.note.hasFlattenedInk {
+                undoStack = []
+                redoStack = []
+            } else if let editing, editing !== checkpointed {
+                // Keep one pre-edit snapshot when leaving a saved text session.
+                // Repeated timer saves must not fill the document history.
+                undoStack.append(HistoryEntry(snapshot: current, page: number))
+                trimHistory()
+                checkpointed = editing
+            }
             if let editing, let savedPage, let savedImage {
                 // The paper behind the live view still excludes this text.
                 writingPaper = writingPaper ?? image

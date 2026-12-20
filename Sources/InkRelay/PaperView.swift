@@ -5,6 +5,7 @@ struct PaperView: View {
     @ObservedObject var model: Workspace
     @GestureState private var pinch: CGFloat = 1
     @GestureState private var drag: CGRect?
+    @State private var placement: TextPlacement?
     @Environment(\.colorScheme) var scheme
 
     var body: some View {
@@ -41,6 +42,7 @@ struct PaperView: View {
                                     ).standardized
                             }
                             .onEnded { value in
+                                guard !model.movingText else { return }
                                 func point(_ p: CGPoint) -> CGPoint {
                                     CGPoint(x: p.x / scale, y: p.y / scale)
                                 }
@@ -49,9 +51,20 @@ struct PaperView: View {
                     )
                     .overlay(alignment: .topLeading) {
                         if let writing = model.writing {
-                            PageWriter(writing: writing, scale: scale)
-                                .id(ObjectIdentifier(writing))
-                                .allowsHitTesting(!model.draft.isEmpty || model.boxID != nil)
+                            PageWriter(
+                                writing: writing, scale: scale, moving: model.movingText, placement: placement
+                            )
+                            .id(ObjectIdentifier(writing))
+                            .allowsHitTesting(
+                                !model.movingText && (!model.draft.isEmpty || model.boxID != nil))
+                        }
+                    }
+                    .overlay {
+                        if model.movingText, let writing = model.writing {
+                            MoveSurface(
+                                session: writing, scale: scale, preview: $placement, drop: model.dropText
+                            )
+                            .onDisappear { placement = nil }
                         }
                     }
                     .padding(PageViewport.margin)
@@ -92,11 +105,33 @@ struct PaperView: View {
 private struct PageWriter: View {
     @ObservedObject var writing: WritingSession
     let scale: CGFloat
+    let moving: Bool
+    let placement: TextPlacement?
+
     var body: some View {
         let box = writing.anchor
+        let width = placement?.width ?? box.width
+        let height = moving ? min(writing.height, Canvas.height) : writing.displayedHeight
+        let x = placement?.x ?? box.x
+        let y = placement?.y ?? box.y
         InlineWriter(session: writing, scale: scale)
             .frame(width: CGFloat(box.width) * scale, height: CGFloat(writing.displayedHeight) * scale)
-            .offset(x: CGFloat(box.x) * scale, y: CGFloat(box.y) * scale)
+            .frame(width: CGFloat(width) * scale, height: CGFloat(height) * scale, alignment: .topLeading)
+            .clipped()
+            .overlay {
+                if moving {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(Color.lagoon.opacity(0.08))
+                        .stroke(Color.lagoon, lineWidth: 2)
+                        .overlay(alignment: .trailing) {
+                            Image(systemName: "arrow.left.and.right")
+                                .font(.caption.bold()).foregroundStyle(.white)
+                                .frame(width: 24, height: 24).background(Color.lagoon, in: Circle())
+                                .offset(x: 12)
+                        }
+                }
+            }
+            .offset(x: CGFloat(x) * scale, y: CGFloat(y) * scale)
     }
 }
 

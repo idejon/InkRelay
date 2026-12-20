@@ -17,7 +17,22 @@ struct Editor: View {
                 controls
                 Divider()
                 if model.tool == .text {
-                    if let session = model.writing {
+                    if model.movingText {
+                        HStack {
+                            Image(
+                                systemName: model.moveHint == nil
+                                    ? "arrow.up.and.down.and.arrow.left.and.right"
+                                    : "exclamationmark.triangle"
+                            )
+                            .foregroundStyle(model.moveHint == nil ? Color.lagoon : Color.orange)
+                            Text(
+                                model.moveHint
+                                    ?? "Drag the text or click blank paper. Drag the right handle to resize, or draw a new area."
+                            )
+                            Spacer()
+                            Text("Esc to cancel").foregroundStyle(.secondary)
+                        }.padding(.horizontal, 18).frame(height: 44)
+                    } else if let session = model.writing {
                         FormattingBar(writing: session)
                     } else {
                         TypeControls(session: nil)
@@ -54,7 +69,16 @@ struct Editor: View {
             "InkRelay",
             isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })
         ) {
-            Button("OK") { model.message = nil }
+            if model.placementWarning {
+                Button("Move Text") {
+                    model.message = nil
+                    model.movingText = true
+                    model.moveHint = nil
+                }
+                Button("Keep Editing", role: .cancel) { model.message = nil }
+            } else {
+                Button("OK") { model.message = nil }
+            }
         } message: {
             Text(model.message ?? "")
         }
@@ -73,9 +97,18 @@ struct Editor: View {
                 "Add blank page  ⇧⌘N")
             Divider().frame(height: 20)
             Button(action: model.undo) { Image(systemName: "arrow.uturn.backward") }
-                .disabled(!model.canUndo).help("Undo applied edit")
+                .disabled(!model.canUndo).help("Undo  ⌘Z").accessibilityLabel("Undo")
             Button(action: model.redo) { Image(systemName: "arrow.uturn.forward") }
-                .disabled(!model.canRedo).help("Redo applied edit")
+                .disabled(!model.canRedo).help("Redo  ⇧⌘Z").accessibilityLabel("Redo")
+            if model.tool == .text {
+                Button(action: model.toggleMoveText) {
+                    Label(
+                        model.movingText ? "Cancel Move" : "Move Text",
+                        systemImage: "arrow.up.and.down.and.arrow.left.and.right")
+                }
+                .disabled(!model.canMoveText)
+                .help("Click typed text, then move or resize it on this page.")
+            }
             Spacer()
             Picker("Tool", selection: Binding(get: { model.tool }, set: { value in model.switchTo(value) })) {
                 ForEach(Tool.allCases, id: \.self) { tool in

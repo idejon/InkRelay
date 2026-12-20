@@ -45,7 +45,9 @@ InkRelay retains the optional `IRMEET01` marker on meetings for compatibility wi
 
 [Autosave](../Sources/InkRelay/Autosave.swift) schedules a single timer when the first unsaved change arrives. The default interval is 30 seconds. Subsequent typing does not reset that timer. Changing the interval reschedules pending work. Switching documents or quitting attempts an immediate save if autosave is enabled. New meetings need an initial save location.
 
-The timer and ⌘S use the same verified save path. InkRelay builds a new snapshot from the live text, validates the active rectangle and updates the editor baseline only after a successful write. This preserves the text selection and native typing undo history. Saving clears the document-level undo and redo stacks. Unplaced OCR results, unfinished input method composition and changes that require ink confirmation are excluded from autosave. Check the status bar after a failed write. Correct the problem and press ⌘S to retry.
+The timer and ⌘S use the same verified save path. InkRelay builds a new snapshot from the live text, validates the active rectangle and updates the editor baseline only after a successful write. This preserves the text selection and native typing undo history. Each text session owns a separate AppKit undo manager. The toolbar checks it first, so undo can reverse an edit even when that edit cannot be written to the notebook. Moves register one inverse placement on drop. The editor checks the destination against the main layer and other text rectangles, excluding the current block, both on drop and on write.
+
+The document history keeps a single checkpoint for a text session across repeated autosaves and tracks the affected page. Opening another document, saving a new meeting for the first time, or confirming a flattened ink save clears document history. Unplaced OCR results, unfinished input method composition and changes that require ink confirmation are excluded from autosave. Check the status bar after a failed write. Correct the problem and press ⌘S to retry.
 
 ## Local file coordination
 
