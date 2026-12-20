@@ -11,10 +11,17 @@ Only the single-line replacement has completed a documented device round trip. R
 - [ ] Change one of two pages sharing a ruled background. Insert a calendar page and delete a middle page. Confirm order, thumbnails, headings, links and backgrounds on both devices. Check that the other ruled page and the tablet template library stayed unchanged.
 - [ ] Test automatic saves and manual saves. Confirm one logical notebook remains in Partner. Verify an exported copy can be edited separately. Keep unverified write operations experimental or disabled if any round trip loses content.
 
+## Automated coverage
+
+- [x] Compare 120 autosaves on page 50 with a single final edit. Verify text, pixels, size and backup count.
+- [x] Recover an untitled meeting, a formatted draft and an overflowing block into separate documents. Retain the warning for flattened ink.
+- [x] Verify a failed backup leaves the source intact. Detect a same-timestamp file replacement with an unsaved draft.
+- [x] Find live typed text across pages, skip retired entries and verify selection after a Unicode match.
+
 ## Protect the user's work
 
-- [ ] Implement local crash recovery for untitled meetings and unsaved drafts. Force quit during typing and while saving. Offer recovery separately from the synced original, then verify discard clears recovery data.
-- [ ] Make backups recognizable by notebook and time. Add preview and restore to a separate copy. Exercise disk-full, read-only, interrupted writes and backup failures. Confirm there is always a readable original or verified backup.
+- [ ] Force quit the packaged app during typing and at multiple stages of a save. Recover an untitled meeting, then verify discard clears its local draft.
+- [ ] Review backup previews and restored copies with a large notebook. Exercise disk-full, read-only, interrupted writes and backup failures. Confirm there is always a readable original or verified backup.
 - [ ] Simulate a Partner update during an edit, including an identical modification timestamp. Keep both versions recoverable. Test offline edits on two devices and a delayed upload after reconnecting. Explain the limits of local conflict detection.
 - [ ] Verify a drawing operation that flattens stroke history always requires confirmation. Keep it out of autosave. Decide whether destructive ink tools should ship as opt-in features.
 
@@ -27,4 +34,4 @@ Only the single-line replacement has completed a documented device round trip. R
 
 ## After the core workflow is stable
 
-Consider notebook search, quick access to recent meetings and automatic page continuation. Treat simultaneous editing, third-party format conversion and editing custom PDF backgrounds as separate projects.
+Consider automatic page continuation and handwriting search. Treat simultaneous editing, third-party format conversion and editing custom PDF backgrounds as separate projects.

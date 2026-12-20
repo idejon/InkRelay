@@ -22,6 +22,12 @@ See [Blocks.swift](../Sources/MantaKit/Blocks.swift), [TextBox.swift](../Sources
 
 The writer appends the new bitmap, layer descriptor, path table, page descriptor, footer and tail. Absolute offsets outside that branch remain valid. A second read checks the page count, page metadata, every edited-plane pixel and the complete path table before the snapshot can be saved. The optional [snformat check](../scripts/verify-interop.sh) separately validates the container and raster encoding. It does not prove that the tablet will accept every new text record.
 
+### Repeated saves
+
+Each open starts with an immutable copy of every byte read from disk. After a content edit, InkRelay keeps the page number and starting offset of the replacement blocks in memory. A consecutive edit to that page rebuilds its complete main layer, typography, path table, page metadata and footer from the latest state, using the same starting offset. Each undo snapshot retains its own complete bytes. A change on another page, a structural edit, a template change, an export with a new identity or a fresh open establishes a new boundary.
+
+This bounds growth during continuous typing. It does not compact previously saved history or arbitrary device data. The save path still validates the original file against the most recent on-disk baseline, even when the new version is shorter. The rolling backup is removed only when its length and SHA-256 digest still match the version InkRelay created.
+
 ### Page order and history
 
 [PageEdits.swift](../Sources/MantaKit/PageEdits.swift) rebuilds the active, one-based page list. A new page gets a unique ID, an empty main layer and the selected background. White is the default. Surviving pages keep their original addresses, layers and text records. Deleting a page removes its references from the new footer. Historical blocks remain in the file, so deletion does not securely erase data or reclaim space.
@@ -30,7 +36,7 @@ The four-digit page numbers in heading, keyword and link indexes follow the surv
 
 Each history entry records the page to show for undo and redo. An undo after autosave can restore a shorter file. Only snapshots derived from the same in-memory notebook can bypass the append-only prefix check. Both file identity and the full on-disk byte comparisons remain required.
 
-An export adds a fresh active header and footer. **Old blocks remain in the file**, including prior text and identifiers. Exporting or erasing content does not redact it. Repeated updates grow the file. InkRelay does not compact unknown records.
+An export adds a fresh active header and footer. **Old blocks remain in the file**, including prior text and identifiers. Exporting or erasing content does not redact it. Edits across pages and sessions can still grow the file.
 
 ### Page backgrounds
 
@@ -67,7 +73,7 @@ The document history keeps a single checkpoint for a text session across repeate
 
 ## Local file coordination
 
-The editor checks the open file's modification date every three seconds. A change triggers a byte comparison. It reloads only if there is no pending edit, draft or recognition operation. A changed timestamp with identical content is harmless. Updates that preserve timestamps can evade polling.
+The editor polls modification time, byte count and file number every three seconds. Changes trigger a byte comparison. A different notebook ID or a change while editing pauses saves. A clean notebook with the same ID reloads automatically. Polling can miss in-place changes that preserve all three attributes. A save checks the actual bytes independently.
 
 On save, [Storage.swift](../Sources/MantaKit/Storage.swift) takes an advisory lock and compares the file against the original bytes, even when the timestamp did not change. It writes and checks a backup, stages the edited file beside the destination, verifies it, checks the original once more and uses a same-volume rename. The replacement file is owner-only. Custom attributes and permissions are not preserved.
 
@@ -76,8 +82,12 @@ An external writer can ignore the lock or race the last check. A disconnected ta
 ## Recovery
 
 1. Stop editing on both devices. Preserve copies of both versions outside the synced directory.
-2. Use **File → Show Backups**. Backups live in `~/Library/Application Support/InkRelay/Backups` with unique names. Sort by modification date.
-3. Copy the relevant backup into an unsynced folder and open the copy. Verify all pages. Keep the backup in place until recovery is complete.
-4. Use **Export Copy** with a fresh name and import that copy into Partner. Check it on the tablet before retiring any older version.
+2. Open **File → Browse Backups & Drafts…**. Select the version by name and time. The preview shows the committed page and any unfinished text separately.
+3. Choose **Restore as New Notebook**. Review all pages, fix text placement if necessary and save to a fresh filename outside the sync folder. Verify the result before importing it into Partner.
+4. If needed, use **File → Show Backups in Finder**. Earlier UUID-only backups appear under **Earlier backup** in the browser.
+
+[DraftStore](../Sources/InkRelay/Recovery.swift) writes into a session directory under `~/Library/Application Support/InkRelay/Recovery`. Each checkpoint writes and verifies a new baseline only when the notebook revision changes. It atomically replaces a small manifest with the baseline identifier, page, draft text, location, formatting and ink warning. A crash before replacement leaves the previous manifest usable. A newly created baseline can remain unreferenced if a write is interrupted. Invalid manifests are skipped. Checkpoints wait for input method composition to finish and have a 16 MiB manifest limit. Keep the recovery directory private.
+
+Recovery is separate from notebook autosave. It cannot recover edits made before the first successful checkpoint or changes made after the latest one. A recovered draft stays local until a successful save or deliberate discard. Discarding a recovery draft does not remove backups.
 
 Each manual save keeps a backup. Within one open session, autosave keeps the first pre-save backup and the most recent rollback point. An older intermediate backup is removed only if it still matches the corresponding bytes of the notebook. Treat these files as confidential and monitor disk use, especially if you choose short intervals.

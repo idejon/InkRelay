@@ -88,7 +88,12 @@ final class Workspace: ObservableObject {
     private var redoStack = [HistoryEntry]()
     private weak var checkpointed: WritingSession?
     private var recognition: Task<Void, Never>?
-    private var observedDate: Date?
+    private struct FileStamp: Equatable {
+        let modified: Date?
+        let size: Int?
+        let inode: UInt64?
+    }
+    private var observedDate: FileStamp?
     private var recognizedLine = false
     var count: Int { snapshot?.note.pageCount ?? 0 }
     var changed: Bool { snapshot?.note.bytes != base?.bytes }
@@ -101,6 +106,10 @@ final class Workspace: ObservableObject {
         return !draft.isEmpty
     }
     var safeToClose: Bool { !changed && !hasDraft }
+    @Published var showingSearch = false
+    @Published var showingArchive = false
+    @Published private(set) var recoveryError: String?
+    let recovery: DraftStore?
     let backups: URL
     let autosave: Autosave
     private var automaticBackups = AutomaticBackups()
@@ -108,8 +117,13 @@ final class Workspace: ObservableObject {
 
     init(
         defaults: UserDefaults = .standard, backups: URL? = nil, startupFile: URL? = nil,
-        delay: @escaping (Int) -> Duration = { .seconds($0) }
+        recoveryDelay: Duration = .seconds(2), delay: @escaping (Int) -> Duration = { .seconds($0) }
     ) {
+        recovery = startupFile.map {
+            DraftStore(
+                root: $0.deletingLastPathComponent().appendingPathComponent("Recovery", isDirectory: true),
+                delay: recoveryDelay)
+        }
         folderAccess = FolderAccess(defaults: defaults)
         let history = LaunchHistory(file: startupFile)
         launchHistory = history
@@ -129,13 +143,98 @@ final class Workspace: ObservableObject {
         }
     }
 
+    func clearRecovery() {
+        do {
+            try recovery?.finish()
+            recoveryError = nil
+        } catch { recoveryError = "Couldn’t remove the local recovery draft." }
+    }
+
+    private func scheduleRecovery() {
+        guard !safeToClose else {
+            clearRecovery()
+            return
+        }
+        recovery?.schedule { [weak self] in self?.checkpointDraft() }
+    }
+
+    func checkpointDraft() {
+        guard let recovery, let note = snapshot?.note, !safeToClose else { return }
+        if writing?.view.hasMarkedText() == true {
+            scheduleRecovery()
+            return
+        }
+        do {
+            let styles = try writing.map { try TypeRun.encode($0.content) }
+            let text =
+                hasDraft
+                ? DraftText(string: draft, styles: styles, boxID: boxID, anchor: writing?.anchor) : nil
+            try recovery.checkpoint(
+                note, revision: revision, title: source?.lastPathComponent ?? "Untitled meeting",
+                page: number, text: text)
+            recoveryError = nil
+        } catch {
+            recoveryError = "Local recovery unavailable • " + error.localizedDescription
+        }
+    }
+
+    func restoreCopy(_ entry: ArchiveEntry, pageIndex: Int) throws {
+        if entry.draft != nil {
+            guard
+                try recovery?.pending().contains(where: {
+                    $0.id == entry.id && $0.file == entry.file && $0.date == entry.date
+                }) == true
+            else {
+                throw NoteError.invalid("This draft changed. Reopen the browser.")
+            }
+        }
+        var note = try Storage.read(entry.file)
+        let index = entry.draft?.page ?? pageIndex
+        let restoredPage = try note.page(index)
+        _ = try note.image(index)
+        let text = entry.draft?.text
+        let anchor = try text?.anchor()
+        let box = restoredPage.boxes.first { $0.id == text?.boxID }
+        if text?.boxID != nil, box == nil { throw NoteError.verification }
+        if entry.draft?.flattened == true { note = note.requiringInkConfirmation() }
+        guard discard() else { return }
+        launchHistory.skipLaunch()
+        resetAutosave()
+        base = nil
+        notebookAccess = nil
+        source = nil
+        meeting = true
+        undoStack = []
+        redoStack = []
+        conflict = false
+        resetTemplates(for: note)
+        snapshot = Snapshot(note: note)
+        revision += 1
+        recovery?.adopt(entry, revision: revision)
+        tool = .text
+        show(index, ready: text == nil)
+        if let text {
+            if let anchor {
+                beginWriting(anchor, text: text.string, box: box, recoveredStyles: text.styles)
+                formattingChanged = true
+            } else {
+                tool = .recognize
+                draft = text.string
+            }
+        }
+        showingArchive = false
+        scheduleRecovery()
+    }
+
     private func resetAutosave() {
+        clearRecovery()
         autosave.cancel()
         automaticBackups = AutomaticBackups()
         autosaveError = nil
     }
 
     var saveStatus: String {
+        if let recoveryError { return recoveryError }
         if conflict { return "File changed on disk • export your edits or reload" }
         if needsInkConfirmation { return "Confirm ink changes with Save" }
         if let autosaveError { return "Unsaved • " + autosaveError }
@@ -165,6 +264,9 @@ final class Workspace: ObservableObject {
         if panel.runModal() == .OK, let url = panel.url { open(url) }
     }
     func restoreAtLaunch(recent: () -> URL?) {
+        do { showingArchive = try recovery?.pending().isEmpty == false } catch {
+            recoveryError = "Couldn’t check local recovery drafts."
+        }
         guard snapshot == nil, let saved = launchHistory.takeLast(recent: recent) else { return }
         defer { restoreFailed = snapshot == nil }
         let url = saved.resolvedURL
@@ -341,6 +443,28 @@ final class Workspace: ObservableObject {
         }
     }
 
+    func search() {
+        guard snapshot != nil, leaveDraft() else { return }
+        readyToType()
+        showingSearch = true
+    }
+
+    func showMatch(_ match: TextMatch) {
+        guard (0..<count).contains(match.page), leaveDraft() else { return }
+        showingSearch = false
+        tool = .text
+        show(match.page, ready: false)
+        guard let box = page?.boxes.first(where: { $0.id == match.box }),
+            match.range.isValid(in: box.text.utf16.count)
+        else {
+            readyToType()
+            return
+        }
+        beginWriting(box.region, text: box.text, box: box)
+        writing?.view.setSelectedRange(match.range)
+        writing?.view.scrollRangeToVisible(match.range)
+    }
+
     func navigate(_ index: Int) {
         guard (0..<count).contains(index), index != number, leaveDraft() else { return }
         show(index)
@@ -477,6 +601,7 @@ final class Workspace: ObservableObject {
                 guard !Task.isCancelled else { return }
                 reading = false
                 draft = text
+                scheduleRecovery()
                 if text.isEmpty { status = "No text found. Try a tighter selection." }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -595,7 +720,9 @@ final class Workspace: ObservableObject {
         show(min(index ?? number, count - 1), ready: false)
         scheduleAutosave()
     }
-    private func beginWriting(_ area: Region, text: String, box: TextBox? = nil, point: CGPoint? = nil) {
+    private func beginWriting(
+        _ area: Region, text: String, box: TextBox? = nil, point: CGPoint? = nil, recoveredStyles: Data? = nil
+    ) {
         if let box {
             do { writingPaper = try snapshot?.note.image(number, hidingText: box.id) } catch {
                 message = error.localizedDescription
@@ -607,7 +734,7 @@ final class Workspace: ObservableObject {
         draft = text
         let session = WritingSession(
             anchor: area, text: text, size: (box?.size ?? 56) / 4,
-            styles: box.flatMap { page?.styles(for: $0.id) }, position: point,
+            styles: recoveredStyles ?? box.flatMap { page?.styles(for: $0.id) }, position: point,
             ruleSpacing: box == nil ? guide?.spacing : nil)
         writing = session
         session.historyChanged = { [weak self] in self?.objectWillChange.send() }
@@ -686,6 +813,7 @@ final class Workspace: ObservableObject {
     }
 
     private func scheduleAutosave() {
+        scheduleRecovery()
         autosaveError = nil
         guard canAutosave else {
             autosave.cancel()
@@ -759,6 +887,7 @@ final class Workspace: ObservableObject {
             let backup = try Storage.save(
                 updated, base: base, to: source, backupFolder: backups, allowFlattenedInk: !automatic)
             if automatic { automaticBackups.record(backup, previous: base.bytes) }
+            clearRecovery()
             self.base = saved
             snapshot = Snapshot(note: saved)
             observedDate = date(source)
@@ -848,11 +977,14 @@ final class Workspace: ObservableObject {
         if addToRecents { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
     }
 
-    private func date(_ url: URL) -> Date? {
-        (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date
+    private func date(_ url: URL) -> FileStamp? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+        return FileStamp(
+            modified: attrs[.modificationDate] as? Date, size: attrs[.size] as? Int,
+            inode: (attrs[.systemFileNumber] as? NSNumber)?.uint64Value)
     }
     func observeFile() {
-        guard let source, let base, !conflict else { return }
+        guard let source, let base, !conflict, !showingSearch else { return }
         let last = date(source)
         guard last != observedDate else { return }
         guard let latest = try? Storage.read(source) else {
@@ -863,11 +995,13 @@ final class Workspace: ObservableObject {
             observedDate = last
             return
         }
-        guard safeToClose, !reading else {
+        guard safeToClose, !reading, latest.fileID == base.fileID else {
             conflict = true
             autosave.cancel()
             return
         }
-        open(source, reload: true, addToRecents: false)
+        present(
+            latest, access: notebookAccess ?? ScopedLocation(source),
+            index: min(number, latest.pageCount - 1), reload: true)
     }
 }

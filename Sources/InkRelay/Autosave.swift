@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 
 /// One pending save per document. Continuous typing does not push the deadline back.
@@ -107,22 +108,22 @@ struct AutosaveIndicator: View {
 
 /// Keep the pre-autosave file and the latest rollback point per open document.
 /// Manual backups are never tracked here. Retire a superseded backup only if
-/// its bytes still match the expected prefix of the append-only notebook.
+/// it still matches the bytes saved at that point, even after a shorter edit.
 struct AutomaticBackups {
     private var retainedFirst = false
-    private var rolling: (url: URL, size: Int)?
+    private var rolling: (url: URL, size: Int, digest: SHA256.Digest)?
 
     mutating func record(_ url: URL, previous: Data) {
         guard retainedFirst else {
             retainedFirst = true
             return
         }
-        if let rolling, rolling.size <= previous.count,
+        if let rolling,
             let saved = try? Data(contentsOf: rolling.url, options: .mappedIfSafe),
-            saved == previous.prefix(rolling.size)
+            saved.count == rolling.size, SHA256.hash(data: saved) == rolling.digest
         {
             try? FileManager.default.removeItem(at: rolling.url)
         }
-        rolling = (url, previous.count)
+        rolling = (url, previous.count, SHA256.hash(data: previous))
     }
 }

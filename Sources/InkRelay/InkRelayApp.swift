@@ -28,7 +28,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
         }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        workspace.discard() ? .terminateNow : .terminateCancel
+        guard workspace.discard() else { return .terminateCancel }
+        workspace.clearRecovery()
+        return .terminateNow
     }
 }
 
@@ -51,11 +53,16 @@ struct InkRelayApp: App {
                 Button("Add Page") { delegate.workspace.addPage() }.keyboardShortcut(
                     "n", modifiers: [.command, .shift])
                 Button("Open Notebook…") { delegate.workspace.choose() }.keyboardShortcut("o")
+                RecentNotebooks(model: delegate.workspace)
             }
             CommandGroup(after: .newItem) {
                 Divider()
                 Button("Choose Supernote Folder…") { delegate.workspace.chooseNoteFolder() }
                 Button("Forget Supernote Folder") { delegate.workspace.forgetNoteFolder() }
+            }
+            CommandGroup(after: .pasteboard) {
+                Divider()
+                Button("Find in Notebook…") { delegate.workspace.search() }.keyboardShortcut("f")
             }
             CommandMenu("Page") { PageActions(model: delegate.workspace) }
             CommandGroup(after: .toolbar) {
@@ -72,7 +79,9 @@ struct InkRelayApp: App {
                 Button("Save") { delegate.workspace.save() }.keyboardShortcut("s")
                 Button("Export Copy…") { delegate.workspace.export() }.keyboardShortcut(
                     "s", modifiers: [.shift, .command])
-                Button("Show Backups") {
+                Divider()
+                Button("Browse Backups & Drafts…") { delegate.workspace.showingArchive = true }
+                Button("Show Backups in Finder") {
                     let folder = delegate.workspace.backups
                     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                     NSWorkspace.shared.open(folder)

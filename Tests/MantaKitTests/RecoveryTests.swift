@@ -1,0 +1,293 @@
+import XCTest
+
+@testable import InkRelay
+@testable import MantaKit
+
+final class RecoveryTests: XCTestCase {
+    @MainActor
+    private func fixture(_ run: @MainActor (URL, @MainActor () -> Workspace) async throws -> Void)
+        async throws
+    {
+        let id = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(id, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer {
+            defaults.removePersistentDomain(forName: id)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        try await run(folder) {
+            Workspace(
+                defaults: defaults, backups: folder.appendingPathComponent("Backups"),
+                startupFile: folder.appendingPathComponent("Startup.json"), recoveryDelay: .milliseconds(30))
+        }
+    }
+
+    @MainActor
+    func testRepeatedSavesStayBoundedAndReopen() async throws {
+        try await fixture { folder, make in
+            let url = folder.appendingPathComponent("Weekly review.note")
+            let original = try Fixture.make(ruled: true)
+            try original.bytes.write(to: url)
+            let editor = make()
+            editor.open(url, addToRecents: false)
+            let session = try XCTUnwrap(editor.writing)
+            var previous = original.bytes
+            for _ in 0..<20 {
+                previous = try Data(contentsOf: url)
+                session.view.insertText("Review ", replacementRange: session.view.selectedRange())
+                editor.autosaveNow()
+                XCTAssertTrue(editor.safeToClose)
+            }
+            let saved = try Storage.read(url)
+            let single = try original.applying(
+                .meeting(box: nil, text: MeetingLayout.render(session.content, at: session.anchor)), to: 0)
+            XCTAssertLessThanOrEqual(saved.bytes.count, single.bytes.count + 1024)
+            XCTAssertEqual(try saved.page(0).main, try single.page(0).main)
+            XCTAssertEqual(try saved.page(0).boxes.first?.text, String(repeating: "Review ", count: 20))
+            XCTAssertEqual(try saved.page(1).metadata.bytes, try original.page(1).metadata.bytes)
+            XCTAssertTrue(saved.bytes.starts(with: original.bytes))
+            let entries = try ArchiveEntry.backups(in: editor.backups)
+            XCTAssertEqual(entries.count, 2)
+            XCTAssertTrue(entries.allSatisfy { $0.title == "Weekly review" })
+            let versions = try entries.map { try Data(contentsOf: $0.file) }
+            XCTAssertTrue(versions.contains(previous))
+            XCTAssertTrue(versions.contains(original.bytes))
+            let entry = try XCTUnwrap(entries.first { (try? Data(contentsOf: $0.file)) == previous })
+            try editor.restoreCopy(entry, pageIndex: 0)
+            XCTAssertNil(editor.source)
+            XCTAssertTrue(editor.changed)
+            XCTAssertEqual(editor.snapshot?.note.bytes, previous)
+            let copy = folder.appendingPathComponent("Recovered.note")
+            try editor.writeExport(to: copy, addToRecents: false)
+            XCTAssertNotEqual(try Storage.read(copy).fileID, original.fileID)
+            XCTAssertEqual(try Storage.read(url).bytes, saved.bytes)
+            XCTAssertEqual(try Storage.read(entry.file).bytes, previous)
+        }
+    }
+
+    @MainActor
+    func testLongMeetingMatchesASingleSave() async throws {
+        try await fixture { folder, make in
+            let url = folder.appendingPathComponent("Synthetic.note")
+            var original = try Notebook.newMeeting()
+            for _ in 1..<50 { original = try original.addingPage() }
+            try original.bytes.write(to: url)
+            let editor = make()
+            editor.open(url, addToRecents: false)
+            editor.navigate(49)
+            let session = try XCTUnwrap(editor.writing)
+            let words = ["Agenda ", "actions ", "follow-up ", "planning ", "update ", "review "]
+            for index in 0..<120 {
+                session.view.insertText(
+                    words[index % words.count], replacementRange: session.view.selectedRange())
+                editor.autosaveNow()
+                guard editor.safeToClose else { return XCTFail(editor.saveStatus) }
+            }
+            let saved = try Storage.read(url)
+            let rendered = try MeetingLayout.render(session.content, at: session.anchor)
+            let single = try original.applying(.meeting(box: nil, text: rendered), to: 49)
+            XCTAssertEqual(saved.pageCount, 50)
+            XCTAssertEqual(try saved.page(49).boxes.first?.text, String(repeating: words.joined(), count: 20))
+            XCTAssertEqual(try saved.page(49).main, try single.page(49).main)
+            XCTAssertLessThanOrEqual(saved.bytes.count, single.bytes.count + 1024)
+            XCTAssertEqual(try ArchiveEntry.backups(in: editor.backups).count, 2)
+            print(
+                "50 pages, 120 saves. Initial bytes", original.bytes.count, "Final bytes", saved.bytes.count,
+                "Single save bytes", single.bytes.count)
+        }
+    }
+
+    func testCoalescingStopsAtStructuralAndPageBoundaries() throws {
+        let source = try Fixture.make(ruled: true)
+        let position = try Region(300, 400, 900, 80)
+        let first = try source.applying(.insert(position, "One"), to: 0)
+        let second = try first.applying(.insert(position, "Two"), to: 1)
+        let shortened = try second.applying(.replace(box: 0, text: "B"), to: 1)
+        XCTAssertTrue(shortened.bytes.starts(with: first.bytes))
+        let changed = try shortened.changingTemplate(on: 1, to: .white)
+        let edit = try changed.applying(.replace(box: 0, text: "C"), to: 1)
+        XCTAssertTrue(edit.bytes.starts(with: changed.bytes))
+        let inserted = try edit.insertingPage(at: 1)
+        let next = try inserted.applying(.insert(position, "New"), to: 1)
+        XCTAssertTrue(next.bytes.starts(with: inserted.bytes))
+        let reopened = try Notebook(next.bytes).applying(.replace(box: 0, text: "D"), to: 1)
+        XCTAssertTrue(reopened.bytes.starts(with: next.bytes))
+        XCTAssertEqual(try (0..<3).map { try reopened.page($0).boxes[0].text }, ["One", "D", "C"])
+        XCTAssertEqual(try reopened.template(on: 2), .white)
+    }
+
+    @MainActor
+    func testUntitledCrashRecoveryPreservesPageAndStyledDraft() async throws {
+        try await fixture { folder, make in
+            let first = make()
+            first.newMeeting()
+            first.addPage()
+            let session = try XCTUnwrap(first.writing)
+            session.view.insertText("Board meeting", replacementRange: session.view.selectedRange())
+            session.view.selectAll(nil)
+            session.change { $0.bold = true }
+            try await Task.sleep(for: .milliseconds(180))
+            let second = make()
+            second.restoreAtLaunch { nil }
+            XCTAssertTrue(second.showingArchive)
+            let draft = try XCTUnwrap(second.recovery?.pending().first)
+            XCTAssertEqual(draft.draft?.text?.string, "Board meeting")
+            XCTAssertTrue(try first.recovery?.pending().isEmpty == true)
+            try second.restoreCopy(draft, pageIndex: 0)
+            XCTAssertTrue(second.meeting)
+            XCTAssertTrue(second.hasDraft)
+            XCTAssertEqual(second.number, 1)
+            XCTAssertEqual(second.draft, "Board meeting")
+            let recovered = try XCTUnwrap(second.writing)
+            XCTAssertTrue(TypeRun(recovered.content.attributes(at: 0, effectiveRange: nil)).bold)
+            second.checkpointDraft()
+            XCTAssertEqual(try make().recovery?.pending().first?.file, draft.file)
+            XCTAssertTrue(second.finishWriting())
+            let saved = folder.appendingPathComponent("Meeting.note")
+            try second.writeExport(to: saved, addToRecents: false)
+            XCTAssertEqual(try Storage.read(saved).page(1).boxes.first?.text, "Board meeting")
+            XCTAssertTrue(try make().recovery?.pending().isEmpty == true)
+        }
+    }
+
+    @MainActor
+    func testConflictAndRestorationNeverOverwriteRemoteChanges() async throws {
+        try await fixture { folder, make in
+            let url = folder.appendingPathComponent("Meeting.note")
+            let original = try Fixture.make(ink: false)
+            try original.bytes.write(to: url)
+            let editor = make()
+            editor.open(url, addToRecents: false)
+            let session = try XCTUnwrap(editor.writing)
+            session.view.insertText("Local", replacementRange: session.view.selectedRange())
+            let stamp = try XCTUnwrap(
+                url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+            let remote = try original.addingPage()
+            try remote.bytes.write(to: url, options: .atomic)
+            try FileManager.default.setAttributes([.modificationDate: stamp], ofItemAtPath: url.path)
+            editor.observeFile()
+            XCTAssertTrue(editor.conflict)
+            editor.checkpointDraft()
+            let next = make()
+            next.restoreAtLaunch { nil }
+            XCTAssertEqual(next.count, 3)
+            let record = try XCTUnwrap(next.recovery?.pending().first)
+            try next.restoreCopy(record, pageIndex: 0)
+            XCTAssertEqual(next.count, 2)
+            XCTAssertEqual(next.draft, "Local")
+            XCTAssertNil(next.source)
+            next.autosaveNow()
+            XCTAssertEqual(try Data(contentsOf: url), remote.bytes)
+            next.clearRecovery()
+            XCTAssertTrue(try make().recovery?.pending().isEmpty == true)
+        }
+    }
+
+    @MainActor
+    func testFailedSaveKeepsRecoveryAndSuccessfulSaveClearsIt() async throws {
+        try await fixture { folder, make in
+            let original = try Notebook.newMeeting()
+            let url = folder.appendingPathComponent("Local.note")
+            try original.bytes.write(to: url)
+            let editor = make()
+            editor.open(url, addToRecents: false)
+            let session = try XCTUnwrap(editor.writing)
+            session.view.insertText("Keep this", replacementRange: session.view.selectedRange())
+            editor.checkpointDraft()
+            try Data().write(to: editor.backups)
+            editor.autosaveNow()
+            XCTAssertNotNil(editor.autosaveError)
+            XCTAssertEqual(try make().recovery?.pending().count, 1)
+            XCTAssertEqual(try Storage.read(url).bytes, original.bytes)
+            try FileManager.default.removeItem(at: editor.backups)
+            editor.autosaveNow()
+            XCTAssertTrue(try make().recovery?.pending().isEmpty == true)
+            XCTAssertEqual(try Storage.read(url).page(0).boxes.first?.text, "Keep this")
+        }
+    }
+
+    @MainActor
+    func testInkWarningSurvivesRecoveryAndDiscardOnlyRemovesDraft() async throws {
+        try await fixture { folder, make in
+            let url = folder.appendingPathComponent("Ink.note")
+            let original = try Fixture.make()
+            try original.bytes.write(to: url)
+            let editor = make()
+            editor.open(url, addToRecents: false)
+            editor.switchTo(.ink)
+            editor.apply(.erase(try Region(100, 100, 130, 130)))
+            editor.checkpointDraft()
+            let next = make()
+            let draft = try XCTUnwrap(next.recovery?.pending().first)
+            try next.restoreCopy(draft, pageIndex: 0)
+            XCTAssertTrue(next.needsInkConfirmation)
+            next.checkpointDraft()
+            let store = try XCTUnwrap(make().recovery)
+            try store.remove(XCTUnwrap(store.pending().first))
+            XCTAssertTrue(try store.pending().isEmpty)
+            XCTAssertEqual(try Storage.read(url).bytes, original.bytes)
+        }
+    }
+
+    @MainActor
+    func testFindCommitsTypingAndSelectsOnlyLiveTextAcrossPages() async throws {
+        let editor = Workspace()
+        editor.newMeeting()
+        let first = try XCTUnwrap(editor.writing)
+        first.view.insertText("Retired", replacementRange: first.view.selectedRange())
+        XCTAssertTrue(editor.finishWriting())
+        editor.addPage()
+        let second = try XCTUnwrap(editor.writing)
+        second.view.insertText("📝 Café meeting", replacementRange: second.view.selectedRange())
+        editor.navigate(0)
+        let changed = try XCTUnwrap(editor.writing)
+        changed.view.selectAll(nil)
+        changed.view.insertText("Weekly CAFE", replacementRange: changed.view.selectedRange())
+        editor.search()
+        let note = try XCTUnwrap(editor.snapshot?.note)
+        let retired = try await note.findText("retired")
+        XCTAssertTrue(retired.isEmpty)
+        let matches = try await note.findText("cafe")
+        XCTAssertEqual(matches.map(\.page), [0, 1])
+        editor.showMatch(try XCTUnwrap(matches.last))
+        XCTAssertFalse(editor.showingSearch)
+        XCTAssertEqual(editor.number, 1)
+        let view = try XCTUnwrap(editor.writing?.view)
+        XCTAssertEqual((view.string as NSString).substring(with: view.selectedRange()), "Café")
+    }
+
+    @MainActor
+    func testRecoveryKeepsDraftTooLongToSave() async throws {
+        try await fixture { folder, make in
+            let editor = make()
+            editor.newMeeting()
+            let session = try XCTUnwrap(editor.writing)
+            let text = String(repeating: "Follow up on this item.\\n", count: 140)
+            session.view.insertText(text, replacementRange: session.view.selectedRange())
+            XCTAssertTrue(session.overflows)
+            editor.checkpointDraft()
+            let next = make()
+            try next.restoreCopy(try XCTUnwrap(next.recovery?.pending().first), pageIndex: 0)
+            XCTAssertEqual(next.draft, text)
+            XCTAssertFalse(next.finishWriting())
+            XCTAssertEqual(next.draft, text)
+            XCTAssertFalse(next.safeToClose)
+        }
+    }
+
+    func testEditedRollingBackupIsNeverRemoved() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var tracker = AutomaticBackups()
+        let data = Data([1, 2, 3])
+        for index in 0..<3 {
+            let file = folder.appendingPathComponent(String(index))
+            try data.write(to: file)
+            tracker.record(file, previous: data)
+            if index == 1 { try Data([4, 5, 6]).write(to: file) }
+        }
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("1")), Data([4, 5, 6]))
+    }
+}

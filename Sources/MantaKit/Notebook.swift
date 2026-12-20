@@ -45,6 +45,10 @@ public struct Page: Sendable {
             paths = try PathTable(data.block(metadata.address("TOTALPATH")))
         }
 
+        boxes = try Self.activeBoxes(metadata: metadata, paths: paths)
+    }
+
+    static func activeBoxes(metadata: Fields, paths: PathTable) throws -> [TextBox] {
         // Deleted and moved records can remain in the live path table.
         // DISABLE is the set of reserved rectangles, not a path index.
         let reserved = metadata["DISABLE"]
@@ -60,7 +64,7 @@ public struct Page: Sendable {
                 ? metadata["PAGETEXTBOX"] == "0"
                 : metadata["PAGETEXTBOX"] == "1" || metadata["PAGETEXTBOX"] == String(active.count)
         else { throw NoteError.unsupported("Unrecognized text layout. No changes were made.") }
-        boxes = active
+        return active
     }
 
     static func pixels(_ bytes: Data, _ layer: Fields, blank: Bool) throws -> [UInt8] {
@@ -226,6 +230,10 @@ public struct Notebook: Sendable {
     // across a save. Two independently opened copies never share this token.
     private final class Origin: Sendable {}
     private var origin = Origin()
+    // Only applying(_:to:) sets this. Opening a file or changing its structure
+    // starts a new boundary, even when the bytes look like an InkRelay edit.
+    private var editableTail: (page: Int, offset: Int)?
+
     func sharesOrigin(with other: Notebook) -> Bool { origin === other.origin }
 
     func revision(_ data: Data) throws -> Notebook {
@@ -295,7 +303,11 @@ public struct Notebook: Sendable {
     public func applying(_ edit: Edit, to index: Int) throws -> Notebook {
         let old = try page(index)
         let result = try old.edited(edit)
-        var data = bytes
+        // The previous edit appended a complete replacement for this page's
+        // main layer, paths, page descriptor and footer. Rebuild all of them
+        // from the latest state. Never truncate data supplied by the device.
+        let offset = editableTail.flatMap { $0.page == index ? $0.offset : nil } ?? bytes.count
+        var data = bytes.prefix(offset)
         var layer = old.layer
         var meta = result.metadata
         var directory = footer
@@ -307,6 +319,7 @@ public struct Notebook: Sendable {
         if isMeeting { data.add(Self.meetingMarker) }
         data.finish(directory)
         var updated = try revision(data)
+        updated.editableTail = (index, offset)
         updated.hasFlattenedInk = hasFlattenedInk || edit.flattensInk
         let check = try updated.page(index)
         guard check.typography.values == result.styles.values, check.main == result.pixels,
@@ -314,6 +327,13 @@ public struct Notebook: Sendable {
             updated.pageCount == pageCount, check.metadata.bytes == meta.bytes
         else { throw NoteError.verification }
         return updated
+    }
+
+    /// Restoring a private recovery copy must retain the destructive ink warning.
+    public func requiringInkConfirmation() -> Notebook {
+        var copy = self
+        copy.hasFlattenedInk = true
+        return copy
     }
 
     public func withNewIdentity() throws -> Notebook {

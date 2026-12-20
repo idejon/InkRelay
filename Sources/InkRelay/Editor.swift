@@ -59,6 +59,8 @@ struct Editor: View {
         .background(WindowModeReader(model: model))
         .tint(.lagoon)
         .navigationTitle(model.source?.lastPathComponent ?? (model.meeting ? "Meeting notes" : "InkRelay"))
+        .sheet(isPresented: $model.showingSearch) { NotebookSearchView(model: model) }
+        .sheet(isPresented: $model.showingArchive) { ArchiveBrowser(model: model) }
         .onReceive(clock) { _ in model.observeFile() }
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first else { return false }

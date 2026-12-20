@@ -39,9 +39,11 @@ For packaging without installation, use `./scripts/build-app.sh`. Avoid launchin
 
 InkRelay reopens the last saved notebook at the last page number by default. On the first launch after upgrading, it tries the most recent notebook macOS knows about. Opening a specific notebook in Finder takes priority. **Export Copy** keeps the original as the startup notebook. A new meeting becomes the startup notebook after its first save.
 
-Turn off **InkRelay → Settings → On Launch → Reopen the last notebook and page** to clear the location. **File → Forget Supernote Folder** also clears it. InkRelay keeps the file location, a bookmark when available, notebook ID and page number in `~/Library/Application Support/InkRelay/Startup.json`. Unsaved text is outside the scope of this feature.
+Turn off **InkRelay → Settings → On Launch → Reopen the last notebook and page** to clear the location. **File → Forget Supernote Folder** also clears it. InkRelay keeps the file location, a bookmark when available, notebook ID and page number in `~/Library/Application Support/InkRelay/Startup.json`. Unsaved work uses a separate local recovery draft.
 
 If the file moved, became inaccessible or was replaced by another notebook, use **Open Notebook** on the welcome screen. If pages were deleted, InkRelay limits the remembered page number to the last available page.
+
+Choose **File → Open Recent** to switch notebooks. Press **⌘F** to search typed text across the open notebook. Select a result to jump to the first match in that block. The search ignores case and accents and shows up to 500 matching blocks. Handwriting and retired text records are excluded.
 
 ## Take meeting notes
 
@@ -100,9 +102,19 @@ Autosave is **on by default**. After the first change, InkRelay saves the open f
 
 If the file changes on disk while you are editing, saving pauses. Use **Export Copy** to preserve your edits before reloading. Moving or erasing ink also pauses autosave because it removes stroke history. Choose **Save** to confirm or **Export Copy** to keep a separate version.
 
-To experiment without changing the synced file, duplicate it first. **Export Copy** leaves the original open with its current autosave setting. Find local backups under **File → Show Backups**.
+To experiment without changing the synced file, duplicate it first. **Export Copy** leaves the original open with its current autosave setting. View local backups under **File → Browse Backups & Drafts…**.
 
 **Device testing** covers single-line replacement in an existing box. New notebooks, multiline boxes, page insertion or deletion and template changes still need Manta testing. A tablet rewrite may discard Mac formatting or change wrapping. Keep a separate Mac copy of important work.
+
+### Recover a meeting
+
+InkRelay periodically saves a private recovery draft while changes are pending, even for an unnamed meeting or when notebook autosave is off. A checkpoint is scheduled two seconds after the first change. The most recent keystrokes can be lost if the app stops before the next checkpoint finishes.
+
+After an interruption, InkRelay offers the **Backups & Drafts** browser. You can also open it from **File**. Select a version to preview pages. Unsaved text appears separately because it may be too long to fit on the page. Choose **Restore as New Notebook**, review the contents and save with a new filename. The original stays in place. Cancel leaves recovery drafts available for later.
+
+![Previewing a synthetic meeting in the recovery browser](docs/recovery.png)
+
+Backups and recovery data may contain confidential text and older notebook content. They stay in your Mac account under `~/Library/Application Support/InkRelay/`. A successful save or explicit discard clears the active recovery draft. Read the [recovery guide](docs/format-and-safety.md#recovery) for limitations.
 
 ## Try a round trip
 
@@ -138,7 +150,7 @@ The file limit is 256 MiB. There is no Notability conversion, cloud login, netwo
 
 The first device experiment changed the encoded text, yet the tablet still showed the old sentence. A second experiment also replaced the rendered rectangle. The tablet displayed the edit, accepted a longer sentence and returned it in a new record. The original record was still present.
 
-That result shaped the [Swift codec](Sources/MantaKit) and its [regression tests](Tests/MantaKitTests). The reader follows the final footer and matches active text rectangles. The writer appends only changed blocks, reopens the result and compares the decoded pixels and path records. Test notebooks are generated in memory. The screenshot above also uses synthetic data.
+That result shaped the [Swift codec](Sources/MantaKit) and its [regression tests](Tests/MantaKitTests). The reader follows the final footer and matches active text rectangles. The writer rebuilds the latest same-page edit from a known boundary, reopens the result and compares the decoded pixels and path records. The [long meeting test](Tests/MantaKitTests/RecoveryTests.swift) checks that 120 autosaves on one page take about the same space as one final save. Test notebooks are generated in memory. The screenshot above also uses synthetic data.
 
 - [File layout, safety decisions and limitations](docs/format-and-safety.md)
 - [Proposed 1.0 release checklist](docs/release-checklist.md)

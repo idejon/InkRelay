@@ -34,7 +34,8 @@ public enum Storage {
         guard note.sharesOrigin(with: base) || note.bytes.starts(with: base.bytes),
             note.header["FILE_ID"] == base.header["FILE_ID"]
         else { throw NoteError.conflict }
-        let backup = backupFolder.appendingPathComponent(UUID().uuidString + ".note")
+        let name = String(url.deletingPathExtension().lastPathComponent.unicodeScalars.prefix(44))
+        let backup = backupFolder.appendingPathComponent(name + " – " + UUID().uuidString + ".note")
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         guard flock(handle.fileDescriptor, LOCK_EX | LOCK_NB) == 0 else { throw NoteError.conflict }
