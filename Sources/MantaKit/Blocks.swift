@@ -103,6 +103,16 @@ struct Fields {
         for (i, address) in references.enumerated() { pairs.append(("PAGE\(i + 1)", address)) }
     }
 
+    /// Notebook.init already checks that the numbered page keys are unique and contiguous.
+    var pageOffsets: [Int] {
+        pairs.compactMap { key, value in
+            guard key.hasPrefix("PAGE"), Int(key.dropFirst(4)) != nil,
+                let offset = Int(value), offset > 0
+            else { return nil }
+            return offset
+        }
+    }
+
     func address(_ key: String) throws -> Int {
         guard let n = Int(self[key]), n > 0, n <= Int(UInt32.max),
             pairs.lazy.filter({ $0.0 == key }).prefix(2).count == 1

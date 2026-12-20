@@ -93,8 +93,21 @@ struct Editor: View {
             .help(model.viewport.showsPages ? "Hide Pages  ⌥⌘S" : "Show Pages  ⌥⌘S")
             .accessibilityLabel(model.viewport.showsPages ? "Hide Pages" : "Show Pages")
             Button(action: model.choose) { Label("Open", systemImage: "folder") }
-            Button(action: model.addPage) { Image(systemName: "plus.rectangle.on.rectangle") }.help(
-                "Append a blank page  ⇧⌘N").accessibilityLabel("Append Blank Page")
+            Menu {
+                Section("Add Page With Template") {
+                    ForEach(model.templates) { template in
+                        Button(template.title) { model.insertPage(at: model.count, template: template) }
+                    }
+                }
+                Divider()
+                LoadTemplatesButton(model: model)
+            } label: {
+                Image(systemName: "plus.rectangle.on.rectangle")
+            } primaryAction: {
+                model.addPage()
+            }
+            .help("Add a page with \(model.newPageTemplate.title)  ⇧⌘N")
+            .accessibilityLabel("Add Page")
             Divider().frame(height: 20)
             Button(action: model.undo) { Image(systemName: "arrow.uturn.backward") }
                 .disabled(!model.canUndo).help("Undo  ⌘Z").accessibilityLabel("Undo")
@@ -169,7 +182,15 @@ struct Editor: View {
             Spacer()
             AutosaveIndicator(autosave: model.autosave)
             Divider().frame(height: 14)
-            Text(model.page?.title ?? "").foregroundStyle(.secondary)
+            Menu {
+                TemplateActions(model: model, index: model.number)
+            } label: {
+                Text(model.page?.title ?? "Page Template").lineLimit(1)
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .accessibilityLabel("Page Template")
+            .accessibilityValue(model.page?.title ?? "Unavailable")
+            .help("Change the background on this page or choose a template for new pages.")
             Divider().frame(height: 14)
             Button {
                 model.navigate(model.number - 1)
@@ -218,6 +239,10 @@ struct PageActions: View {
     private var index: Int { target ?? model.number }
     var body: some View {
         Group {
+            Menu("Page Template", systemImage: "doc.text") {
+                TemplateActions(model: model, index: index)
+            }
+            Divider()
             Button("Insert Page Before", systemImage: "rectangle.badge.plus") { model.insertPage(at: index) }
             Button("Insert Page After", systemImage: "plus.rectangle.on.rectangle") {
                 model.insertPage(at: index + 1)

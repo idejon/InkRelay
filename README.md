@@ -44,6 +44,17 @@ For packaging without installation, use `./scripts/build-app.sh`. Avoid launchin
 5. Click elsewhere, switch pages or press ⌘Return to apply the current edit. Delete all the text in an InkRelay text block to remove it. **Add Page** (⇧⌘N) opens a blank page ready for typing. Text does not flow across pages automatically.
 6. Press **⌘S** to save to the open notebook, including formatted text and new pages. For a new meeting, choose a filename and location the first time.
 
+### Choose page templates
+
+Click the template name in the bottom bar, such as **White**, or choose **Page → Page Template**. Right-clicking a thumbnail targets that page.
+
+- **Change one page.** Select a background under its page number. Existing text and ink stay at their original positions. If the new rules have different spacing, existing lines may no longer align. Undo restores the previous background.
+- **Add one page.** Open the arrow beside **+** and choose a template. The new page goes at the end.
+- **Set a default.** Choose **New Page Template** for **+**, ⇧⌘N and Insert Before or After. The setting starts at White each time you open a notebook. It leaves your Manta preferences alone.
+- **Get more choices.** Make a sampler notebook on the Manta with one page per favorite built-in template. Sync it, then choose **Load Templates from Notebook…** and select that file. InkRelay reads the sampler without saving to it. Loaded choices last while the current notebook is open. On reopening, the menu shows White and supported backgrounds in use on its pages.
+
+A notebook contains the backgrounds it uses and may omit others in the tablet’s catalog. InkRelay leaves MyStyle and the device template library alone. For custom PNG or [PDF backgrounds](https://support.supernote.com/en_US/Tools-Features/using-pdfs-as-templates), hidden backgrounds and unfamiliar formats, change the template on the Manta. Test on a duplicate before syncing important notes.
+
 ### Organize pages
 
 Right-click or Control-click a thumbnail in **Pages** to insert a blank page before or after it, or choose **Delete Page…**. The command applies to the thumbnail you clicked, even when you are viewing a different page. For the current page, use the **Page** menu or right-click blank paper. The toolbar **+** button and ⇧⌘N still append a blank page at the end.
@@ -83,7 +94,7 @@ If the file changes on disk while you are editing, saving pauses. Use **Export C
 
 To experiment without changing the synced file, duplicate it first. **Export Copy** leaves the original open with its current autosave setting. Find local backups under **File → Show Backups**.
 
-**Device testing** covers single-line replacement in an existing box. New notebooks, multiline boxes and page insertion or deletion still need Manta testing. A tablet rewrite may discard Mac formatting or change wrapping. Keep a separate Mac copy of important work.
+**Device testing** covers single-line replacement in an existing box. New notebooks, multiline boxes, page insertion or deletion and template changes still need Manta testing. A tablet rewrite may discard Mac formatting or change wrapping. Keep a separate Mac copy of important work.
 
 ## Try a round trip
 

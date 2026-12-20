@@ -24,13 +24,21 @@ The writer appends the new bitmap, layer descriptor, path table, page descriptor
 
 ### Page order and history
 
-[PageEdits.swift](../Sources/MantaKit/PageEdits.swift) rebuilds the active, one-based page list. A new page gets a unique ID and a blank white background. Surviving pages keep their original addresses, layers and text records. Deleting a page removes its references from the new footer. Historical blocks remain in the file, so deletion does not securely erase data or reclaim space.
+[PageEdits.swift](../Sources/MantaKit/PageEdits.swift) rebuilds the active, one-based page list. A new page gets a unique ID, an empty main layer and the selected background. White is the default. Surviving pages keep their original addresses, layers and text records. Deleting a page removes its references from the new footer. Historical blocks remain in the file, so deletion does not securely erase data or reclaim space.
 
 The four-digit page numbers in heading, keyword and link indexes follow the surviving pages. This follows the index rules in [Supernote Editor](https://github.com/troussos/supernote-editor/blob/56fbfaf0b04f0fb84dbb117f311fc1eeea034762/snformat/edit_ops.py). The writer also adjusts matching keyword page numbers and the last-opened page. Review links that pointed to a deleted page on the tablet. InkRelay preserves the optional `DIRTY` field verbatim.
 
 Each history entry records the page to show for undo and redo. An undo after autosave can restore a shorter file. Only snapshots derived from the same in-memory notebook can bypass the append-only prefix check. Both file identity and the full on-disk byte comparisons remain required.
 
 An export adds a fresh active header and footer. **Old blocks remain in the file**, including prior text and identifiers. Exporting or erasing content does not redact it. Repeated updates grow the file. InkRelay does not compact unknown records.
+
+### Page backgrounds
+
+[PaperTemplate](../Sources/MantaKit/PaperTemplate.swift) follows the shared template layout documented by [Supernote Editor](https://github.com/troussos/supernote-editor/blob/56fbfaf0b04f0fb84dbb117f311fc1eeea034762/docs/FORMAT.md). The picker uses live portrait pages whose visible background references the same bitmap as the footer’s `STYLE_*` entry. It requires a built-in N5 name, zero `PAGESTYLEMD5`, a simple `BGLAYER` descriptor and a complete 1920 × 2560 RATTA_RLE decode. Legacy InkRelay white pages retain their existing style reference. New native white backgrounds use the transparent N5 run encoding.
+
+Loading another notebook keeps only verified style names and compressed paper data in memory. Applying a choice reuses a matching shared bitmap or appends one if absent. Conflicting entries are rejected. The writer appends a background descriptor and a page descriptor, then updates the selected page reference in a new footer. Other page addresses and existing template data stay intact. A second read checks the template, metadata, main pixels, path records and typography. Existing text stays in place. New typing uses the refreshed writing guide.
+
+The app never writes to MyStyle or updates the Manta’s defaults. Custom PNG and PDF styles have different storage requirements. They are excluded from selection and replacement. Confirm the tablet displays the changed page, retains other pages sharing the old style and can edit the result before using this feature on important notes.
 
 ## Meeting notes
 

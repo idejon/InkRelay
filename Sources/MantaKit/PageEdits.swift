@@ -1,25 +1,28 @@
 import Foundation
 
 extension Notebook {
-    public func addingPage() throws -> Notebook { try insertingPage(at: pageCount) }
+    public func addingPage(template: PaperTemplate = .white) throws -> Notebook {
+        try insertingPage(at: pageCount, template: template)
+    }
 
-    public func insertingPage(at index: Int) throws -> Notebook {
+    public func insertingPage(at index: Int, template: PaperTemplate = .white) throws -> Notebook {
         guard (0...pageCount).contains(index), pageCount < 5000 else {
             throw NoteError.invalid("Choose an insertion point in a notebook with fewer than 5,000 pages.")
         }
-        return try changingPages(at: index, inserting: true)
+        return try changingPages(at: index, inserting: template)
     }
 
     public func deletingPage(at index: Int) throws -> Notebook {
         guard (0..<pageCount).contains(index), pageCount > 1 else {
             throw NoteError.invalid("A notebook must keep at least one page.")
         }
-        return try changingPages(at: index, inserting: false)
+        return try changingPages(at: index, inserting: nil)
     }
 
     /// Page references and the first four digits of index entries are one-based.
     /// See snformat/edit_ops.py in troussos/supernote-editor (credited in NOTICE).
-    private func changingPages(at index: Int, inserting: Bool) throws -> Notebook {
+    private func changingPages(at index: Int, inserting template: PaperTemplate?) throws -> Notebook {
+        let inserting = template != nil
         var data = bytes
         var directory = footer
         let pivot = index + 1
@@ -58,8 +61,8 @@ extension Notebook {
             }
             return (newKey, value)
         }
-        if inserting {
-            let page = try Self.blankPage(in: &data, directory: &directory)
+        if let template {
+            let page = try Self.blankPage(in: &data, directory: &directory, template: template)
             references.insert(String(page), at: index)
         } else {
             references.remove(at: index)
@@ -81,7 +84,10 @@ extension Notebook {
         guard result.pageCount == count, result.footer.bytes == directory.bytes,
             result.header["FILE_ID"] == header["FILE_ID"]
         else { throw NoteError.verification }
-        if inserting { _ = try result.page(index) }
+        if let template {
+            _ = try result.page(index)
+            guard try result.template(on: index) == template else { throw NoteError.verification }
+        }
         return result
     }
 }

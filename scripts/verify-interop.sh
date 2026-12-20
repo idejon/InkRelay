@@ -16,3 +16,7 @@ PYTHONPATH="$SNFORMAT_ROOT" python3 -m snformat verify "$INKRELAY_MEETING"
 export INKRELAY_PAGES="$scratch/pages.note"
 swift test -c release --filter testPageOrderAndStructuralRoundTrip "$@"
 PYTHONPATH="$SNFORMAT_ROOT" python3 -m snformat verify "$INKRELAY_PAGES"
+
+export INKRELAY_TEMPLATE="$scratch/template.note"
+swift test -c release --filter testTemplateRoundTrip "$@"
+PYTHONPATH="$SNFORMAT_ROOT" python3 -m snformat verify "$INKRELAY_TEMPLATE"

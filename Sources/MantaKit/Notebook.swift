@@ -32,9 +32,7 @@ public struct Page: Sendable {
     init(_ data: Data, metadata: Fields, index: Int) throws {
         self.metadata = metadata
         self.index = index
-        title =
-            metadata["PAGESTYLE"].replacingOccurrences(of: "style_", with: "")
-            .replacingOccurrences(of: "_a5x2", with: "").replacingOccurrences(of: "_", with: " ").capitalized
+        title = PaperTemplate.title(for: metadata["PAGESTYLE"])
         guard metadata["ORIENTATION"] == "1000" else {
             throw NoteError.unsupported("Only portrait pages are supported.")
         }
@@ -79,7 +77,9 @@ public struct Page: Sendable {
         var isDeleted: Bool
     }
 
-    func visibleLayers() throws -> [String] {
+    func visibleLayers() throws -> [String] { try Self.visibleLayers(in: metadata) }
+
+    static func visibleLayers(in metadata: Fields) throws -> [String] {
         let info = metadata["LAYERINFO"]
         let json = Data(base64Encoded: info) ?? Data(info.replacingOccurrences(of: "#", with: ":").utf8)
         let layers = try JSONDecoder().decode([LayerInfo].self, from: json)

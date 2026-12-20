@@ -36,9 +36,11 @@ python3 -m pip install numpy==2.2.6
 SNFORMAT_ROOT="$PWD/.build/supernote-editor" ./scripts/verify-interop.sh
 ```
 
-The script writes synthetic single-line and multipage meeting notebooks in a temporary directory, checks them with `python3 -m snformat verify` and cleans up. It does not send files to a server.
+The script writes synthetic text, meeting, page-order and template notebooks in a temporary directory, checks them with `python3 -m snformat verify` and cleans up. It does not send files to a server.
 
 ## Device checks
+
+To exercise background changes locally, set `INKRELAY_PAGE_SAMPLE` to a disposable standard Manta notebook with at least two different built-in portrait backgrounds. Run `swift test -c release --filter testLocalBackgroundRoundTrip`. It changes the first page in memory, adds a page, restores the first template and checks the original file stayed byte-identical. For a physical round trip, use a synced duplicate and compare both templates, text placement and pen editing on the tablet.
 
 Use a new, disposable notebook with two or more portrait pages. Put an existing, reasonably wide single-line box on page two. The optional local test needs its zero-based path record index. Run it only on a copy outside the repository.
 

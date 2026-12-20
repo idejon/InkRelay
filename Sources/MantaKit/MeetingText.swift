@@ -92,10 +92,11 @@ extension Notebook {
         return try Notebook(data)
     }
 
-    static func blankPage(in data: inout Data, directory: inout Fields) throws -> Int {
+    static func blankPage(in data: inout Data, directory: inout Fields, template: PaperTemplate = .white)
+        throws -> Int
+    {
         let raster = data.add(Canvas.encode([UInt8](repeating: Canvas.clear, count: Canvas.count)))
-        if directory["STYLE_style_white"].isEmpty { directory["STYLE_style_white"] = String(raster) }
-        let background = try directory.address("STYLE_style_white")
+        let (style, background) = try template.resolve(in: &data, directory: &directory)
         func layer(_ name: String, _ offset: Int) -> Data {
             Data(
                 ("<LAYERTYPE:NOTE><LAYERPROTOCOL:RATTA_RLE><LAYERNAME:\(name)><LAYERPATH:0>"
@@ -113,7 +114,7 @@ extension Notebook {
         let info = try JSONSerialization.data(withJSONObject: layers).base64EncodedString()
         let id = "P" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
         let metadata =
-            "<PAGESTYLE:style_white><PAGESTYLEMD5:0><LAYERINFO:\(info)><LAYERSEQ:MAINLAYER,BGLAYER>"
+            "<PAGESTYLE:\(style)><PAGESTYLEMD5:0><LAYERINFO:\(info)><LAYERSEQ:MAINLAYER,BGLAYER>"
             + "<MAINLAYER:\(main)><LAYER1:0><LAYER2:0><LAYER3:0><BGLAYER:\(paper)><TOTALPATH:0>"
             + "<THUMBNAILTYPE:0><RECOGNSTATUS:0><RECOGNTEXT:0><RECOGNFILE:0><PAGEID:\(id)>"
             + "<RECOGNTYPE:0><RECOGNFILESTATUS:0><RECOGNLANGUAGE:none><EXTERNALLINKINFO:0>"

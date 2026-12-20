@@ -37,6 +37,8 @@ final class Workspace: ObservableObject {
     @Published private(set) var image: CGImage?
     @Published private(set) var writingPaper: CGImage?
     private var guide: WritingGuide?
+    @Published private(set) var templates: [PaperTemplate] = [.white]
+    @Published var newPageTemplate: PaperTemplate = .white
     @Published var tool: Tool = .text
     @Published var selection: Region?
     @Published var destination: Region?
@@ -150,6 +152,7 @@ final class Workspace: ObservableObject {
             resetAutosave()
             meeting = false
             tool = .text
+            resetTemplates(for: doc, retainingChoices: reload && source == url)
             source = url
             base = doc
             snapshot = Snapshot(note: doc)
@@ -172,6 +175,7 @@ final class Workspace: ObservableObject {
             base = fresh
             source = nil
             meeting = true
+            resetTemplates(for: fresh)
             snapshot = Snapshot(note: fresh)
             undoStack = []
             redoStack = []
@@ -183,12 +187,73 @@ final class Workspace: ObservableObject {
         } catch { message = error.localizedDescription }
     }
 
+    private func resetTemplates(for note: Notebook, retainingChoices: Bool = false) {
+        let previous = retainingChoices ? templates : []
+        let selected = retainingChoices ? newPageTemplate : .white
+        templates = [.white]
+        mergeTemplates(note.embeddedTemplates())
+        mergeTemplates(previous)
+        newPageTemplate = templates.contains(selected) ? selected : .white
+    }
+
+    private func mergeTemplates(_ choices: [PaperTemplate]) {
+        let existing = Set(templates.map(\.id))
+        let additions = choices.filter { !existing.contains($0.id) }
+        guard !additions.isEmpty else { return }
+        let papers = Array(templates.dropFirst()) + additions
+        templates =
+            [.white] + papers.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    func chooseTemplates() {
+        let panel = NSOpenPanel()
+        guard prepareFolder(for: panel) else { return }
+        panel.title = "Load Templates from Notebook"
+        panel.prompt = "Load Templates"
+        panel.message =
+            "Choose a Manta notebook with the built-in backgrounds you want to use. InkRelay reads it without changing it. Your current notebook changes only when you apply a template or add a page."
+        panel.allowedContentTypes = [UTType(filenameExtension: "note") ?? .data]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let count = try loadTemplates(from: url)
+            message =
+                count == 0
+                ? "No new templates found. Choose a notebook with other built-in Manta backgrounds. Custom PNG and PDF templates stay on your Manta."
+                : "Loaded \(count) new \(count == 1 ? "template" : "templates"). Choose a background from the Page Template menu."
+        } catch { message = error.localizedDescription }
+    }
+
+    @discardableResult
+    func loadTemplates(from url: URL) throws -> Int {
+        let incoming = try Storage.read(url).embeddedTemplates()
+        let before = templates.count
+        mergeTemplates(incoming)
+        return templates.count - before
+    }
+
+    func changeTemplate(on index: Int, to template: PaperTemplate) {
+        guard let note = snapshot?.note, (0..<count).contains(index) else { return }
+        do {
+            guard try note.templateID(on: index) != template.id, leaveDraft(), let before = snapshot else {
+                return
+            }
+            let updated = try before.note.changingTemplate(on: index, to: template)
+            record(updated, replacing: before, destination: index, undoPage: index)
+            readyToType()
+        } catch {
+            readyToType()
+            message = error.localizedDescription
+        }
+    }
+
     func addPage() { insertPage(at: count) }
 
-    func insertPage(at index: Int) {
-        guard (0...count).contains(index), snapshot != nil, leaveDraft(), let before = snapshot else { return }
+    func insertPage(at index: Int, template: PaperTemplate? = nil) {
+        guard (0...count).contains(index), snapshot != nil, leaveDraft(), let before = snapshot else {
+            return
+        }
         do {
-            let updated = try before.note.insertingPage(at: index)
+            let updated = try before.note.insertingPage(at: index, template: template ?? newPageTemplate)
             tool = .text
             record(updated, replacing: before, destination: index)
             readyToType()
