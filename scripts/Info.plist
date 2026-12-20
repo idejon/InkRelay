@@ -7,8 +7,8 @@
     <key>CFBundleIconFile</key><string>InkRelay</string>
     <key>CFBundleIdentifier</key><string>io.github.idejon.InkRelay</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>6</string>
-    <key>CFBundleShortVersionString</key><string>0.3.0</string>
+    <key>CFBundleVersion</key><string>7</string>
+    <key>CFBundleShortVersionString</key><string>0.3.1</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSAppDataUsageDescription</key>
     <string>InkRelay needs access to Supernote Partner’s Note folder to open your notebooks, detect synced changes, and save edits you choose to make.</string>

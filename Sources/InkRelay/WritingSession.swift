@@ -1,8 +1,56 @@
 import MantaKit
 import SwiftUI
 
+extension NSRange {
+    /// Validate both ends without adding a length to NSNotFound.
+    func isValid(in count: Int) -> Bool {
+        location != NSNotFound && location >= 0 && location <= count && length >= 0
+            && length <= count - location
+    }
+}
+
 final class MeetingView: NSTextView {
     weak var session: WritingSession?
+    private var revealPending = false
+
+    /// NSTextView scrolls its own clip view. The zoomed paper lives one scroll
+    /// view farther out, so reveal just the insertion point there after layout.
+    func followInsertion() {
+        guard !revealPending, window?.firstResponder === self else { return }
+        revealPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.revealPending = false
+            self.revealInsertion()
+        }
+    }
+
+    private func revealInsertion() {
+        let range = selectedRange()
+        guard let window, window.firstResponder === self, range.length == 0,
+            range.isValid(in: (string as NSString).length),
+            let page = enclosingScrollView?.enclosingScrollView?.documentView,
+            let layoutManager, let textContainer
+        else { return }
+        page.layoutSubtreeIfNeeded()
+        layoutManager.ensureLayout(for: textContainer)
+        var caret: CGRect
+        let atEnd = range.location == (string as NSString).length
+        if atEnd && layoutManager.extraLineFragmentRect.height > 0 {
+            caret = layoutManager.extraLineFragmentUsedRect
+        } else {
+            guard range.location > 0 || !atEnd else { return }
+            let glyph = layoutManager.glyphIndexForCharacter(at: atEnd ? range.location - 1 : range.location)
+            guard glyph < layoutManager.numberOfGlyphs else { return }
+            caret = layoutManager.boundingRect(
+                forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer)
+        }
+        guard !caret.isNull, caret.height > 0 else { return }
+        caret.origin.x += textContainerOrigin.x
+        caret.origin.y += textContainerOrigin.y
+        let target = convert(caret, to: page).insetBy(dx: -16, dy: -20)
+        page.scrollToVisible(target)
+    }
     override func insertNewline(_ sender: Any?) {
         if session?.continueList() != true { super.insertNewline(sender) }
     }
@@ -115,7 +163,10 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
         syncSelection()
     }
 
-    func textViewDidChangeSelection(_ notification: Notification) { syncSelection() }
+    func textViewDidChangeSelection(_ notification: Notification) {
+        syncSelection()
+        view.followInsertion()
+    }
     func textDidChange(_ notification: Notification) { didEdit() }
     private func didEdit() {
         MeetingLayout.indentContinuations(storage)
@@ -124,10 +175,11 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
         if height != h { height = h }
         syncSelection()
         update?(value.string)
+        view.followInsertion()
     }
     private func syncSelection() {
         let range = view.selectedRange()
-        guard range.location != NSNotFound, range.location <= content.length else { return }
+        guard range.isValid(in: content.length) else { return }
         let style =
             range.length > 0
             ? TypeRun(content.attributes(at: range.location, effectiveRange: nil))
@@ -141,6 +193,7 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
 
     func change(paragraph: Bool = false, _ mutation: (inout TypeRun) -> Void) {
         let selection = view.selectedRange()
+        guard selection.isValid(in: content.length) else { return }
         let range = paragraph ? (view.string as NSString).paragraphRange(for: selection) : selection
         var typing = TypeRun(view.typingAttributes)
         mutation(&typing)
@@ -169,13 +222,14 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
         else { return }
         storage.replaceCharacters(in: range, with: value)
         view.didChangeText()
-        if NSMaxRange(selection) <= content.length { view.setSelectedRange(selection) }
+        if selection.isValid(in: content.length) { view.setSelectedRange(selection) }
         view.window?.makeFirstResponder(view)
         didEdit()
     }
 
     func lines(_ change: LineChange) {
         let selection = view.selectedRange()
+        guard selection.isValid(in: content.length) else { return }
         let full = view.string as NSString
         let range = full.paragraphRange(for: selection)
         let snippet = content.attributedSubstring(from: range)
@@ -215,7 +269,7 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
 
     func continueList() -> Bool {
         let selected = view.selectedRange()
-        guard selected.length == 0 else { return false }
+        guard selected.isValid(in: content.length), selected.length == 0 else { return false }
         let text = view.string as NSString
         let range = text.paragraphRange(for: selected)
         let line = MeetingLine(text.substring(with: range).trimmingCharacters(in: .newlines))
@@ -242,6 +296,7 @@ private final class TypingHost: NSView {
     override var isFlipped: Bool { true }
     override func layout() {
         super.layout()
+        guard scale.isFinite, scale > 0, bounds.width > 0, bounds.height > 0 else { return }
         scroll.frame = CGRect(origin: .zero, size: bounds.size)
         scroll.bounds.size = CGSize(width: bounds.width / scale, height: bounds.height / scale)
     }
@@ -263,7 +318,9 @@ struct InlineWriter: NSViewRepresentable {
     }
     func updateNSView(_ nsView: NSView, context: Context) {
         guard let host = nsView as? TypingHost else { return }
-        host.scale = scale * MeetingLayout.density
+        let newScale = scale * MeetingLayout.density
+        if host.scale != newScale, session.changed { session.view.followInsertion() }
+        host.scale = newScale
         host.needsLayout = true
         DispatchQueue.main.async { [weak session] in session?.focus() }
     }

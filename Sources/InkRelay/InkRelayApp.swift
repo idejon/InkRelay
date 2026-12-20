@@ -52,6 +52,16 @@ struct InkRelayApp: App {
                 Button("Choose Supernote Folder…") { delegate.workspace.chooseNoteFolder() }
                 Button("Forget Supernote Folder") { delegate.workspace.forgetNoteFolder() }
             }
+            CommandGroup(after: .toolbar) {
+                Button("Toggle Pages") { delegate.workspace.viewport.showsPages.toggle() }
+                    .keyboardShortcut("s", modifiers: [.command, .option])
+                Divider()
+                Button("Zoom In") { delegate.workspace.viewport.step(1) }.keyboardShortcut("+")
+                Button("Zoom Out") { delegate.workspace.viewport.step(-1) }.keyboardShortcut("-")
+                Button("Fit Page") { delegate.workspace.viewport.zoom = .page }.keyboardShortcut("0")
+                Button("Fit Width") { delegate.workspace.viewport.zoom = .width }.keyboardShortcut("1")
+                Button("Writing Zoom") { delegate.workspace.viewport.zoom = .writing }.keyboardShortcut("2")
+            }
             CommandGroup(replacing: .saveItem) {
                 Button("Save") { delegate.workspace.save() }.keyboardShortcut("s")
                 Button("Export Copy…") { delegate.workspace.export() }.keyboardShortcut(

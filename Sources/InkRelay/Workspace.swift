@@ -51,7 +51,7 @@ final class Workspace: ObservableObject {
     @Published var reading = false
     @Published var revision = 0
     @Published var pageError: String?
-    @Published var zoom = 1.0
+    @Published var viewport = PageViewport()
     let folderAccess = FolderAccess()
     private var base: Notebook?
     private var undoStack = [Snapshot]()
@@ -238,7 +238,7 @@ final class Workspace: ObservableObject {
         {
             beginWriting(box.region, text: box.text, box: box)
             let selection = previous.view.selectedRange()
-            if NSMaxRange(selection) <= box.text.utf16.count { writing?.view.setSelectedRange(selection) }
+            if selection.isValid(in: box.text.utf16.count) { writing?.view.setSelectedRange(selection) }
         } else if page.boxes.count == 1, let box = page.boxes.first, page.styles(for: box.id) != nil {
             // A page of typed meeting notes continues from the end of its text.
             beginWriting(box.region, text: box.text, box: box)
@@ -248,6 +248,15 @@ final class Workspace: ObservableObject {
     }
 
     func select(start: CGPoint, end: CGPoint) {
+        // Reject invalid gesture coordinates before any floating-point to Int
+        // conversion, and before committing or clearing the current draft.
+        guard (0...CGFloat(Canvas.width)).contains(start.x),
+            (0...CGFloat(Canvas.height)).contains(start.y),
+            end.x.isFinite, end.y.isFinite
+        else { return }
+        let end = CGPoint(
+            x: min(CGFloat(Canvas.width), max(0, end.x)),
+            y: min(CGFloat(Canvas.height), max(0, end.y)))
         let rect = CGRect(
             x: min(start.x, end.x), y: min(start.y, end.y),
             width: abs(end.x - start.x), height: abs(end.y - start.y)

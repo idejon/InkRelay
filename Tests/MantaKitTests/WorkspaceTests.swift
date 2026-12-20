@@ -193,6 +193,9 @@ final class WorkspaceTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(300))
             XCTAssertTrue(window.firstResponder === editing.view)
+            if ProcessInfo.processInfo.environment["INKRELAY_FULLSCREEN_PREVIEW"] == "1" {
+                preview.viewport.fullScreen = true
+            }
             editing.view.setSelectedRange(selection)
             try await Task.sleep(for: .milliseconds(100))
             XCTAssertEqual(editing.current.size, 14)

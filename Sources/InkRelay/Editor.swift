@@ -25,8 +25,10 @@ struct Editor: View {
                     Divider()
                 }
                 HStack(spacing: 0) {
-                    sidebar.frame(width: 156)
-                    Divider()
+                    if model.viewport.showsPages {
+                        sidebar.frame(width: 156)
+                        Divider()
+                    }
                     PaperView(model: model)
                     if model.tool != .text {
                         Divider()
@@ -39,6 +41,7 @@ struct Editor: View {
         }
         .frame(minWidth: 960, minHeight: 620)
         .background(Color(nsColor: .windowBackgroundColor))
+        .background(WindowModeReader(model: model))
         .tint(.lagoon)
         .navigationTitle(model.source?.lastPathComponent ?? (model.meeting ? "Meeting notes" : "InkRelay"))
         .onReceive(clock) { _ in model.observeFile() }
@@ -58,6 +61,13 @@ struct Editor: View {
     }
     private var controls: some View {
         HStack(spacing: 14) {
+            Button {
+                model.viewport.showsPages.toggle()
+            } label: {
+                Image(systemName: "sidebar.left")
+            }
+            .help(model.viewport.showsPages ? "Hide Pages  ⌥⌘S" : "Show Pages  ⌥⌘S")
+            .accessibilityLabel(model.viewport.showsPages ? "Hide Pages" : "Show Pages")
             Button(action: model.choose) { Label("Open", systemImage: "folder") }
             Button(action: model.addPage) { Image(systemName: "plus.rectangle.on.rectangle") }.help(
                 "Add blank page  ⇧⌘N")
@@ -107,7 +117,7 @@ struct Editor: View {
                             }
                         }
                     }.padding(.bottom, 12)
-                }.onChange(of: model.number) { _, n in scroll.scrollTo(n, anchor: .center) }
+                }.onChange(of: model.number, initial: true) { _, n in scroll.scrollTo(n, anchor: .center) }
             }
         }.background(.quaternary.opacity(0.35))
     }
@@ -139,16 +149,27 @@ struct Editor: View {
             .disabled(model.number + 1 >= model.count)
             Divider().frame(height: 14)
             Button {
-                model.zoom = max(1, model.zoom - 0.25)
+                model.viewport.step(-1)
             } label: {
                 Image(systemName: "minus.magnifyingglass")
-            }
-            Button(model.zoom == 1 ? "Fit" : "\(Int(model.zoom*100))%") { model.zoom = 1 }
+            }.help("Zoom Out  ⌘−").accessibilityLabel("Zoom Out")
+            Menu {
+                Button("Writing") { model.viewport.zoom = .writing }
+                Button("Fit Page") { model.viewport.zoom = .page }
+                Button("Fit Width") { model.viewport.zoom = .width }
+                Divider()
+                ForEach([100, 125, 150, 175, 200, 250, 300], id: \.self) { value in
+                    Button("\(value)%") { model.viewport.zoom = .manual(CGFloat(value) / 100) }
+                }
+            } label: {
+                Text(model.viewport.label).monospacedDigit()
+            }.menuStyle(.borderlessButton).frame(width: 85)
+                .help("Page zoom relative to Fit Page. Writing adapts to the window.")
             Button {
-                model.zoom = min(4, model.zoom + 0.25)
+                model.viewport.step(1)
             } label: {
                 Image(systemName: "plus.magnifyingglass")
-            }
+            }.help("Zoom In  ⌘+").accessibilityLabel("Zoom In")
         }.font(.callout).buttonStyle(.plain).padding(.horizontal, 16).frame(height: 35)
     }
 }

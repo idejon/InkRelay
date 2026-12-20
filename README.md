@@ -44,6 +44,21 @@ For packaging without installation, use `./scripts/build-app.sh`. Avoid launchin
 5. Click elsewhere, switch pages or press ⌘Return to apply the current edit. Delete all the text in an InkRelay text block to remove it. **Add Page** (⇧⌘N) opens a blank page ready for typing. Text does not flow across pages automatically.
 6. Press **⌘S** to save to the open notebook, including formatted text and new pages. For a new meeting, choose a filename and location the first time.
 
+### Page zoom and full screen
+
+**Writing** starts at 125% of Fit Page in a window and 160% in full screen, limited to the available width. Use the green window button to enter full screen. The Pages sidebar starts hidden there. Toggle it with **⌥⌘S** or the sidebar button. InkRelay remembers the two sidebar positions separately during your session.
+
+Use the zoom menu at the bottom right, pinch on the trackpad, or choose a command from **View**.
+
+| Shortcut | View |
+| --- | --- |
+| ⌘0 | Fit Page for a complete overview |
+| ⌘1 | Fit Width for the largest page without horizontal scrolling |
+| ⌘2 | Writing for automatic sizing |
+| ⌘+ / ⌘− | Zoom in or out by 10 percentage points |
+
+Zoom changes only the Mac view. The Manta page stays at 1920 × 2560 pixels, with the same line breaks and text positions. Typing scrolls the current line into view.
+
 ### Autosave
 
 Autosave is **on by default**. After the first change, InkRelay saves the open file within 30 seconds, including text still being typed. Use **InkRelay → Settings** (⌘,) or the **Autosave** menu in the status bar to turn it off or choose 5, 15, 30, 60, 120 or 300 seconds. The status bar shows the last successful autosave or explains why a change is still unsaved.

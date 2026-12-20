@@ -3,18 +3,20 @@ import SwiftUI
 
 struct PaperView: View {
     @ObservedObject var model: Workspace
+    @GestureState private var pinch: CGFloat = 1
     @GestureState private var drag: CGRect?
     @Environment(\.colorScheme) var scheme
 
     var body: some View {
         GeometryReader { area in
-            let scale =
-                max(0.01, min((area.size.width - 54) / 1920, (area.size.height - 48) / 2560)) * model.zoom
+            let scale = model.viewport.scale(in: area.size, pinch: pinch)
             if let image = model.writingPaper ?? model.image {
                 ScrollView([.horizontal, .vertical]) {
                     ZStack(alignment: .topLeading) {
                         Image(decorative: image, scale: 1).resizable().interpolation(.high)
-                            .frame(width: 1920 * scale, height: 2560 * scale)
+                            .frame(
+                                width: CGFloat(Canvas.width) * scale, height: CGFloat(Canvas.height) * scale
+                            )
                             .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
                         if model.tool != .text, let selection = model.selection {
                             overlay(selection.rect, scale, .lagoon)
@@ -26,6 +28,12 @@ struct PaperView: View {
                     .gesture(
                         DragGesture(minimumDistance: 0)
                             .updating($drag) { value, rect, _ in
+                                guard value.startLocation.x.isFinite, value.startLocation.y.isFinite,
+                                    value.translation.width.isFinite, value.translation.height.isFinite
+                                else {
+                                    rect = nil
+                                    return
+                                }
                                 rect =
                                     CGRect(
                                         x: value.startLocation.x, y: value.startLocation.y,
@@ -46,9 +54,18 @@ struct PaperView: View {
                                 .allowsHitTesting(!model.draft.isEmpty || model.boxID != nil)
                         }
                     }
-                    .padding(22)
+                    .padding(PageViewport.margin)
                     .frame(minWidth: area.size.width, minHeight: area.size.height)
                 }
+                .id(model.number)
+                .onChange(of: area.size, initial: true) { _, size in
+                    if model.viewport.size != size { model.viewport.size = size }
+                }
+                .simultaneousGesture(
+                    MagnifyGesture()
+                        .updating($pinch) { value, state, _ in state = value.magnification }
+                        .onEnded { model.viewport.magnify($0.magnification) }
+                )
             } else {
                 ContentUnavailableView(
                     "Page unavailable", systemImage: "doc.badge.ellipsis",
