@@ -19,7 +19,20 @@ On December 20, 2026, two separate three-page returns passed the [erase-and-mark
 - The Mac-edited copy returned with a shortened right tip and a dot below the star. On the last page 179 ink pixels disappeared and 49 appeared. One original non-text record was unchanged, four bytes changed in the other, and seven more records appeared. The Manta retained all 60 items including the Mac instructions, the page IDs, the templates and the first two page images.
 - On a disposable copy of that return, manual save and autosave each preserved all nine non-text records byte for byte and every pixel outside the text. The independent verifier accepted both the returned and resaved files.
 
-This confirms that a Manta ink edit survived a Mac text edit in each direction. The shortened tip alone cannot establish whole-stroke deletion. For that check, draw two separated single-stroke lines and confirm one disappears completely while the other remains.
+This confirms that a Manta ink edit survived a Mac text edit in each direction. The shortened tip alone cannot establish whole-stroke deletion. For that check, draw two separated single-stroke lines and confirm one disappears completely while the other remains. The next section records that check.
+
+### Templates and whole-stroke erasing
+
+On December 21, 2026, a three-page notebook passed two returns on a Manta (N5, file format `20260016`) with system version Chauvet 3.31.45, Partner 2.6.2 (288) and macOS 27.3. The notebook was made on the Mac on December 20. The Mac edits on December 21 used InkRelay 0.6.4 (a61fc6e). They ran through the app's editor and save code in a test process. Nothing was typed in the app's window.
+
+- The notebook had a 9 mm ruled page with text, a weekly calendar page and a white page with instructions. The tester saw those three backgrounds on the Manta and drew two separate lines on page three.
+- The first return began with every byte of the file that was sent. The notebook ID, page IDs and templates matched, and pages one and two were identical. Page three gained two stroke records and two separate marks. Nothing was erased and the text pixels were unchanged. The Manta removed the optional Mac style data on page three.
+- On a disposable copy, InkRelay replaced the instructions on page three. After a manual save and reopening, both stroke records matched byte for byte and the pixels outside the text were unchanged.
+- The tester erased the upper line with the stroke eraser, added a dot and reported that the line disappeared completely. The second return began with every byte of the Mac-edited file. All 5,615 pixels of the upper line were blank and all 5,904 pixels of the lower line were unchanged. One mark of 72 pixels appeared on blank paper. The lower line's record matched byte for byte. The erased line's record stayed in the table at the same length with different bytes, and two records were added.
+- The Manta kept the new instructions, redrew them in its own typeface on the same four lines and removed the Mac style data again. Pages one and two matched the Mac-edited file.
+- The second return passed the [erase-and-mark comparison](../CONTRIBUTING.md#check-erasing-after-a-mac-edit). On two disposable copies of it, two manual saves and two autosaves each preserved all four non-text records byte for byte and every pixel outside the text. The independent verifier accepted every sent, returned and resaved file.
+
+This confirms whole-stroke erasing on the Manta after a Mac text edit. It did not cover the tablet template library, headings, links, inserted or deleted pages, moving or resizing text, or whether Partner kept one logical notebook.
 
 ## Verify on a physical Manta
 
