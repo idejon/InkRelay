@@ -52,7 +52,7 @@ Choose **File → Open Recent** to switch notebooks. Press **⌘F** to search ty
 1. Choose **New Meeting** (⌘N) and start typing. On a notebook page, **Text** places the cursor below existing ink when space permits or resumes typing at the end of a page with one InkRelay text block.
 2. Click to move the cursor, or drag across text to select it. Text wraps automatically. On regularly ruled templates, new text follows the line spacing. You can also drag across blank paper to set a narrower width.
 3. Use the toolbar to style a selection or change what you type next. It includes headings, font, size, grayscale ink, bold (⌘B), italic (⌘I), underline (⌘U), strikethrough and alignment.
-4. Choose bullets, numbers or a checklist. **Return** continues the list. Press **Return** on an empty item to end it. Use **Tab** and **Shift-Tab** to indent and outdent. Use the checkmark button to toggle a task.
+4. Choose bullets, numbers or a checklist. **Return** continues the list and keeps a bullet you typed as `-` or `*`. Press **Return** before an item’s text to add an empty item above it, or on an empty item to end the list. A numbered list that counts up by one stays in order when you add or remove an item. Numbers you chose yourself are left alone. Use **Tab** and **Shift-Tab** to indent and outdent. Use the checkmark button to toggle a task.
 5. Click elsewhere, switch pages or press ⌘Return to apply the current edit. Delete all the text in an InkRelay text block to remove it. **Add Page** (⇧⌘N) opens a blank page ready for typing.
 6. Press **⌘S** to save to the open notebook, including formatted text and new pages. For a new meeting, choose a filename and location the first time.
 
@@ -79,7 +79,7 @@ A notebook contains the backgrounds it uses and may omit others in the tablet’
 
 Use **⌥⌘←** and **⌥⌘→** to move between pages. Right-click or Control-click a thumbnail in **Pages** to insert a blank page before or after it, or choose **Delete Page…**. The command applies to the thumbnail you clicked, even when you are viewing a different page. For the current page, use the **Page** menu or right-click blank paper. The toolbar **+** button and ⇧⌘N still append a blank page at the end.
 
-Check the page number in the confirmation dialog before deleting. InkRelay keeps at least one page. Use the undo and redo arrows to reverse page changes, including after autosave, while the notebook is open. Deleting a page removes it from the active notebook. Earlier file data and backups can still contain the page.
+Check the page number in the confirmation dialog before deleting. InkRelay keeps at least one page. Use **⌘Z**, **⇧⌘Z** or the undo and redo arrows to reverse page changes, including after autosave, while the notebook is open. Deleting a page removes it from the active notebook. Earlier file data and backups can still contain the page.
 
 ### Move typed text
 
@@ -89,7 +89,7 @@ Click in a typed block, then choose **Move Text** beside the undo and redo arrow
 - Pull the right handle to resize. To move and resize together, drag across a new area starting outside the block. Text wraps to the new width.
 - An occupied destination leaves the draft in place. Try another spot or press **Esc** to cancel the move and keep typing.
 
-The arrows undo and redo live typing, formatting, moves and applied page edits. A full drag counts as one action. Undoing an earlier page edit returns you to that page. For handwriting, use **Ink** and review the limitations below.
+The arrows undo and redo live typing, formatting, moves and applied page edits. **⌘Z** and **⇧⌘Z** do the same while the notebook window is in front. A search field, a sheet, a save panel, another window or a character still being composed keeps its own undo. The **Edit** menu’s Undo and Redo items are unchanged. They follow the text you are typing in, so they can be dimmed while the keys still work. A full drag counts as one action. Undoing an earlier page edit returns you to that page. For handwriting, use **Ink** and review the limitations below.
 
 ### Page zoom and full screen
 
@@ -112,9 +112,15 @@ Autosave is **on by default**. After the first change, InkRelay saves the open f
 
 InkRelay checks for local changes while you work and compares the open file again when you return to the app. If the file changes on disk while you are editing, saving pauses. Use **Export Copy** to preserve your edits before reloading. Moving, duplicating or erasing ink pauses autosave because it removes stroke history for that page. On pages with editable text, the Ink panel explains why these tools are locked. Use the Manta to erase individual strokes. Choose **Save** to confirm or **Export Copy** to keep a separate version.
 
-InkRelay verifies each new backup, recovery notebook and exported copy before it appears with its final filename. If a write fails, check available disk space and folder permissions before retrying.
+InkRelay verifies each new backup, recovery notebook and exported copy before it appears with its final filename. If a write fails, check available disk space and folder permissions before retrying. A save that fails after its backup was written removes that backup while the original is unchanged, so retries do not pile up copies.
+
+A question that would discard work or save flattened ink over the original has no default button. Click its action to confirm or press **Esc** to cancel. Autosave waits while the question is open.
+
+Before a saved or exported notebook takes its name, InkRelay asks the drive to store it. On a volume that cannot wait for the drive, the file is handed over without that wait. The backup of the previous version is handed to its drive first. Sudden power loss has not been tested.
 
 To experiment without changing the synced file, duplicate it first. **Export Copy** leaves the original open with its current autosave setting. View local backups under **File → Browse Backups & Drafts…**.
+
+Backups older than 30 days move to the Trash when InkRelay opens. The five most recent backups of each notebook always stay. A duplicate under another name counts as its own notebook. A backup that does not open as a notebook is left where it is. Change the period or choose **Forever** under **InkRelay → Settings → Backups**. Hidden temporary files left by an interrupted write are removed once they are a day old.
 
 **Device testing** covers single-line replacement and a [three-page numbered list](docs/release-checklist.md#device-results) created on the Mac. The tablet edit and added handwriting survived a second Mac save. The Manta changed the layout of the edited text and removed Mac-specific formatting data on both pages it modified. Keep a separate Mac copy if exact typography matters. Page deletion and template changes still need device testing.
 
@@ -126,7 +132,7 @@ After an interruption, InkRelay offers the **Backups & Drafts** browser. You can
 
 ![Previewing a synthetic meeting in the recovery browser](docs/recovery.png)
 
-Backups and recovery data may contain confidential text and older notebook content. They stay in your Mac account under `~/Library/Application Support/InkRelay/`. A successful save or explicit discard clears the active recovery draft. Read the [recovery guide](docs/format-and-safety.md#recovery) for limitations.
+Backups and recovery data may contain confidential text and older notebook content. They stay in your Mac account under `~/Library/Application Support/InkRelay/`. A backup that moved to the Trash stays readable there until the Trash is emptied, by you or by the Finder’s own setting. A backup you put back keeps its date and moves again the next time InkRelay opens. Copy it elsewhere or choose **Forever** first. A successful save or explicit discard clears the active recovery draft. Read the [recovery guide](docs/format-and-safety.md#recovery) for limitations.
 
 ## Try a round trip
 

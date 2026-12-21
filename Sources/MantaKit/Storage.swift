@@ -50,11 +50,45 @@ public enum Storage {
             && start.st_ctimespec.tv_nsec == end.st_ctimespec.tv_nsec
     }
 
+    /// Ask the drive to store the file. A rename can otherwise reach the disk
+    /// before the bytes it names. F_FULLFSYNC waits for the device. A volume
+    /// that cannot do that gets fsync instead. A device error is reported, not
+    /// retried with the weaker request.
+    static func flush(_ descriptor: Int32) throws {
+        try flush(descriptor, device: { fcntl($0, F_FULLFSYNC) == 0 ? 0 : errno })
+    }
+
+    /// `device` returns zero, or the reason the drive could not be flushed.
+    static func flush(_ descriptor: Int32, device: (Int32) -> Int32) throws {
+        let reason = device(descriptor)
+        if reason == 0 { return }
+        guard reason != EIO else { throw POSIXError(.EIO) }
+        try handOff(descriptor)
+    }
+
+    /// Hand the file to its drive without waiting for the drive to store it.
+    static func handOff(_ descriptor: Int32) throws {
+        guard fsync(descriptor) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    }
+
+    /// Record the new name in the folder. The notebook is already in place, so
+    /// a failure here is not reported. After power loss the previous complete
+    /// version can then reappear under this name.
+    private static func flushFolder(of url: URL) {
+        let descriptor = open(url.deletingLastPathComponent().path, O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else { return }
+        _ = fsync(descriptor)
+        close(descriptor)
+    }
+
     /// Only a complete, verified file may appear under a notebook name.
     /// Create the private sibling exclusively before taking ownership of cleanup.
+    /// `flush` runs once every byte is written and before the file can be
+    /// named. Recovery checkpoints pass none: they are rewritten as you work.
     static func stage(
         _ note: Notebook, nextTo url: URL,
-        write: (FileHandle, Data) throws -> Void = { try $0.write(contentsOf: $1) }
+        write: (FileHandle, Data) throws -> Void = { try $0.write(contentsOf: $1) },
+        flush: ((Int32) throws -> Void)? = nil
     ) throws -> URL {
         let staged = url.deletingLastPathComponent().appendingPathComponent(".inkrelay-" + UUID().uuidString)
         let fd = open(staged.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
@@ -62,6 +96,7 @@ public enum Storage {
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         do {
             try write(handle, note.bytes)
+            try flush?(fd)
             try handle.close()
             guard try matches(note, at: staged) else { throw NoteError.verification }
             return staged
@@ -72,17 +107,25 @@ public enum Storage {
         }
     }
 
-    package static func writeNew(_ note: Notebook, to url: URL) throws {
-        let staged = try stage(note, nextTo: url)
+    package static func writeNew(
+        _ note: Notebook, to url: URL, flush: ((Int32) throws -> Void)? = nil
+    ) throws {
+        let staged = try stage(note, nextTo: url, flush: flush)
         guard renamex_np(staged.path, url.path, UInt32(RENAME_EXCL)) == 0 else {
             let error = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             unlink(staged.path)
             throw error
         }
+        if flush != nil { flushFolder(of: url) }
     }
 
+    /// An export can be the first save of a new meeting, so it is stored like a save.
     public static func export(_ note: Notebook, to url: URL) throws {
-        try writeNew(note.withNewIdentity(), to: url)
+        try export(note, to: url, flush: flush)
+    }
+
+    static func export(_ note: Notebook, to url: URL, flush: @escaping (Int32) throws -> Void) throws {
+        try writeNew(note.withNewIdentity(), to: url, flush: flush)
     }
 
     /// Lock cooperating local writers, then compare actual bytes, not dates.
@@ -90,6 +133,19 @@ public enum Storage {
     @discardableResult
     public static func save(
         _ note: Notebook, base: Notebook, to url: URL, backupFolder: URL, allowFlattenedInk: Bool = false
+    ) throws -> URL {
+        try save(
+            note, base: base, to: url, backupFolder: backupFolder, allowFlattenedInk: allowFlattenedInk,
+            write: { try $0.write(contentsOf: $1) }, flush: flush)
+    }
+
+    /// The `write`, `handOff` and `flush` seams let tests interrupt the
+    /// replacement after the backup exists and observe the order of the steps.
+    static func save(
+        _ note: Notebook, base: Notebook, to url: URL, backupFolder: URL, allowFlattenedInk: Bool,
+        write: (FileHandle, Data) throws -> Void,
+        handOff: @escaping (Int32) throws -> Void = handOff,
+        flush: @escaping (Int32) throws -> Void = flush
     ) throws -> URL {
         guard !note.hasFlattenedInk || allowFlattenedInk else {
             throw NoteError.unsupported("Confirm the loss of stroke history before saving ink changes.")
@@ -110,16 +166,28 @@ public enum Storage {
         try manager.createDirectory(
             at: backupFolder, withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
-        try writeNew(base, to: backup)
+        // After the rename this copy is the only previous version. It is handed
+        // to its drive first, so the flush of the replacement stores both when
+        // they share a drive.
+        try writeNew(base, to: backup, flush: handOff)
 
-        let staged = try stage(note, nextTo: url)
         do {
-            guard try matches(base, at: url) else { throw NoteError.conflict }
-            guard rename(staged.path, url.path) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            let staged = try stage(note, nextTo: url, write: write, flush: flush)
+            do {
+                guard try matches(base, at: url) else { throw NoteError.conflict }
+                guard rename(staged.path, url.path) == 0 else {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+                flushFolder(of: url)
+            } catch {
+                unlink(staged.path)
+                throw error
             }
         } catch {
-            unlink(staged.path)
+            // A retry after every edit would otherwise leave one full copy per attempt.
+            // The copy is redundant while the original still holds the same bytes.
+            // Keep it if the file changed or can no longer be read.
+            if (try? matches(base, at: url)) == true { unlink(backup.path) }
             throw error
         }
         return backup

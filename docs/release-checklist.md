@@ -44,6 +44,12 @@ Repeat the following on the release candidate. Wait for sync to finish after eac
 - [x] Verify an in-place update with unchanged size and modification time on reactivation, both with and without a local edit.
 - [x] Compare across 256 KiB boundaries, reject symlinks and length mismatches, and confirm failed or truncated writes leave no incomplete notebook.
 - [x] Exercise 12 checkpoints and autosaves on page 50 of a 100-page synthetic notebook. Restore a backup separately and compare the source bytes.
+- [x] Fail five saves into a read-only folder and interrupt one replacement write. Confirm that no backup or staging file remains. Keep the backup when the file changes or disappears during the save.
+- [x] Insert a line break before an item’s text. Insert and remove numbered items, reverse one insertion with a single undo, and restore a marker after deleting part of it. Leave hand-numbered, zero-padded, nested and neighboring lists as written.
+- [x] Check that the discard and flattened-save questions give their action no key equivalent and that canceling keeps the draft and its recovery copy. Hold autosave while a discard or page deletion question is open, including a second question above the first. These tests answer the question in code. No key is pressed in a real dialog.
+- [x] Record the order of a save: the backup handed to its drive, every byte of the replacement written, then the flush, then the rename. Fail the hand-off or the flush and confirm the original stays with no copies. Report a drive error without falling back to `fsync`. Power loss is not simulated.
+- [x] Undo and redo a page change through the ⌘Z and ⇧⌘Z route, with typing undone first. Leave the key to AppKit for another text field, a sheet, another window, no window, text being composed and nothing to undo. Take no other key.
+- [x] Expire backups by age while keeping the newest five per notebook ID and name, including notebooks that share a name, a duplicate under another name, earlier unnamed backups and copies dated in the future. Never choose a copy that does not open. Remove day-old staging files, unreferenced recovery baselines and empty session folders. Keep the session in use, recent files and folders, links, other names and sessions whose manifest is unreadable or a link.
 
 ## Large notebook results
 
@@ -57,6 +63,8 @@ On December 20, 2026, three paired [benchmark runs](../CONTRIBUTING.md#large-not
 | Peak resident memory | 293.3 MiB | 247.5 MiB |
 
 Both versions added 493,135 bytes and retained two backups totaling 85,165,603 bytes. These measurements exclude UI rendering and device sync. Saves still run on the main actor, so slower drives or larger files can interrupt typing.
+
+On December 21, 2026, three runs of the same benchmark on the same Mac compared 0.6.3 (5492d07) with 0.6.4, which waits for the drive before a save takes the notebook’s name. The median autosave rose from 60.1 ms to 96.3 ms. Inserting a character (0.146 ms) and the recovery checkpoint (6.6 ms) did not change. The cost depends on the drive, and no other drive was measured.
 
 Separate local tests used a read-only directory and process file-size limits to interrupt backup and replacement writes. All three left the original byte-identical. After the fix, failed writes left no partial files. A full volume and sudden power loss remain untested.
 
@@ -78,6 +86,9 @@ The local template test changed backgrounds on a three-page Manta sample, insert
 ## Protect the user's work
 
 - [ ] Force quit the packaged app during typing and at multiple stages of a save. Recover an untitled meeting, then verify discard clears its local draft.
+- [ ] In the packaged app, press Return and Space on each discard question, on **Save flattened ink?** and on **Discard this recovery draft?** in the Backups & Drafts browser. Confirm that neither key discards anything, with and without keyboard navigation turned on in System Settings.
+- [ ] In the packaged app, press ⌘Z and ⇧⌘Z after adding, deleting and retemplating a page with no text typed. Check that ⌘Z still edits the search field and the save panel’s name field, and that **Edit → Undo** still undoes typing.
+- [ ] Age a backup past the retention period, launch the packaged app and confirm the backup appears in the Trash and can be put back. Confirm **Forever** leaves it in place.
 - [ ] Review backup previews and restored copies with a large notebook. Exercise disk-full, read-only, interrupted writes and backup failures. Confirm there is always a readable original or verified backup.
 - [ ] Simulate a Partner update during an edit, including an identical modification timestamp. Keep both versions recoverable. Test offline edits on two devices and a delayed upload after reconnecting. Explain the limits of local conflict detection.
 - [ ] Verify a drawing operation that flattens stroke history always requires confirmation. Keep it out of autosave. Decide whether destructive ink tools should ship as opt-in features.

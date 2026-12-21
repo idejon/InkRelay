@@ -73,6 +73,17 @@ final class Workspace: ObservableObject {
     @Published var autoContinue: Bool {
         didSet { defaults.set(autoContinue, forKey: Self.continuationKey) }
     }
+    private static let backupDaysKey = "backups.keepDays"
+    /// Days before a backup moves to the Trash. Zero keeps every backup.
+    @Published var backupDays: Int {
+        didSet { defaults.set(backupDays, forKey: Self.backupDaysKey) }
+    }
+    /// Tests collect retired backups here instead of filling the Trash.
+    var retire: @MainActor (URL) throws -> Void = {
+        try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
+    }
+    /// The window that shows this notebook. ⌘Z asks it who has the keyboard.
+    weak var window: NSWindow?
     private var base: Notebook?
     private struct HistoryEntry {
         let snapshot: Snapshot
@@ -127,6 +138,8 @@ final class Workspace: ObservableObject {
     ) {
         self.defaults = defaults
         autoContinue = defaults.object(forKey: Self.continuationKey) as? Bool ?? true
+        let days = defaults.object(forKey: Self.backupDaysKey) as? Int ?? 30
+        backupDays = Housekeeping.periods.contains(days) ? days : 30
         recovery = startupFile.map {
             DraftStore(
                 root: $0.deletingLastPathComponent().appendingPathComponent("Recovery", isDirectory: true),
@@ -148,6 +161,16 @@ final class Workspace: ObservableObject {
         autosave.preferencesChanged = { [weak self] in
             self?.autosave.cancel()
             self?.scheduleAutosave()
+        }
+    }
+
+    /// Once per launch. Old backups move to the Trash, where they can still be
+    /// put back. Files that an interrupted write left behind are removed.
+    func tidy(now: Date = Date()) {
+        recovery?.sweep(now: now)
+        Housekeeping.removeAbandonedStagingFiles(in: backups, now: now)
+        for backup in Housekeeping.expiredBackups(in: backups, days: backupDays, now: now) {
+            try? retire(backup)
         }
     }
 
@@ -250,13 +273,37 @@ final class Workspace: ObservableObject {
         return status
     }
 
-    func confirm(_ title: String, _ detail: String, _ action: String) -> Bool {
+    /// Return must never discard work. A destructive action has no key
+    /// equivalent, so it takes a deliberate click. Escape always cancels.
+    static func confirmation(_ title: String, _ detail: String, _ action: String, destructive: Bool)
+        -> NSAlert
+    {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = detail
-        alert.addButton(withTitle: action)
+        let button = alert.addButton(withTitle: action)
         alert.addButton(withTitle: "Cancel")
-        return alert.runModal() == .alertFirstButtonReturn
+        if destructive {
+            button.hasDestructiveAction = true
+            button.keyEquivalent = ""
+        }
+        return alert
+    }
+
+    /// Tests answer the dialog here instead of waiting on a modal session.
+    var prompt: @MainActor (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() }
+    private var questions = 0
+
+    /// Timers keep firing during a modal session. Hold autosave so that no save
+    /// slips in underneath the question. One question can open above another.
+    private func ask(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        questions += 1
+        defer { questions -= 1 }
+        return prompt(alert)
+    }
+
+    func confirm(_ title: String, _ detail: String, _ action: String, destructive: Bool = true) -> Bool {
+        ask(Self.confirmation(title, detail, action, destructive: destructive)) == .alertFirstButtonReturn
     }
     func discard() -> Bool {
         autosaveNow()
@@ -317,7 +364,10 @@ final class Workspace: ObservableObject {
         status = reload ? "Reloaded from disk" : "Watching local file"
         revision += 1
         show(index)
-        if !reload { launchHistory.remember(url, fileID: doc.fileID, page: index) }
+        if !reload {
+            launchHistory.remember(url, fileID: doc.fileID, page: index)
+            Housekeeping.removeAbandonedStagingFiles(in: url.deletingLastPathComponent())
+        }
     }
 
     func newMeeting() {
@@ -428,7 +478,7 @@ final class Workspace: ObservableObject {
             "This removes the page and its contents from this notebook. You can undo this change."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Delete Page").hasDestructiveAction = true
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        guard ask(alert) == .alertSecondButtonReturn else { return }
         guard requested == revision else {
             message = "The notebook changed. Select the page again before deleting."
             return
@@ -709,6 +759,37 @@ final class Workspace: ObservableObject {
             undoStack.removeFirst()
         }
     }
+    enum HistoryCommand {
+        case undo, redo
+
+        /// ⌘Z or ⇧⌘Z with no other modifier.
+        init?(_ event: NSEvent) {
+            guard event.type == .keyDown, event.charactersIgnoringModifiers?.lowercased() == "z" else {
+                return nil
+            }
+            switch event.modifierFlags.intersection([.command, .shift, .option, .control]) {
+            case .command: self = .undo
+            case [.command, .shift]: self = .redo
+            default: return nil
+            }
+        }
+    }
+
+    /// ⌘Z and ⇧⌘Z step through typing and page changes, as the toolbar arrows
+    /// do. Returns false to leave the key to AppKit: with nothing to step
+    /// through, or while a sheet, a panel, another window or another text field
+    /// has the keyboard, or while the page's text is being composed. The Edit
+    /// menu's own items are not replaced, so a field in a save panel keeps its undo.
+    func perform(_ command: HistoryCommand, in key: NSWindow? = NSApp.keyWindow) -> Bool {
+        let field = key?.firstResponder as? NSText
+        guard let key, key === window, key.attachedSheet == nil,
+            field == nil || (field === writing?.view && writing?.view.hasMarkedText() != true),
+            command == .undo ? canUndo : canRedo
+        else { return false }
+        if command == .undo { undo() } else { redo() }
+        return true
+    }
+
     func undo() {
         if let session = writing, session.history.canUndo {
             session.view.breakUndoCoalescing()
@@ -888,7 +969,7 @@ final class Workspace: ObservableObject {
 
     func autosaveNow() {
         guard canAutosave else { return }
-        guard writing?.view.hasMarkedText() != true else {
+        guard questions == 0, writing?.view.hasMarkedText() != true else {
             scheduleAutosave()
             return
         }
@@ -1004,7 +1085,7 @@ final class Workspace: ObservableObject {
             && !confirm(
                 "Export a flattened copy?",
                 "Edited ink pages lose their stroke history and individual stroke erasing. The source stays unchanged.",
-                "Export Copy")
+                "Export Copy", destructive: false)
         {
             return
         }
