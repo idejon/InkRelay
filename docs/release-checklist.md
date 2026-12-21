@@ -42,6 +42,9 @@ Repeat the following on the release candidate. Wait for sync to finish after eac
 - [x] Verify an in-place update with unchanged size and modification time on reactivation, both with and without a local edit.
 - [x] Compare across 256 KiB boundaries, reject symlinks and length mismatches, and confirm failed or truncated writes leave no incomplete notebook.
 - [x] Exercise 12 checkpoints and autosaves on page 50 of a 100-page synthetic notebook. Restore a backup separately and compare the source bytes.
+- [x] Fail five saves into a read-only folder and interrupt one replacement write. Confirm that no backup or staging file remains. Keep the backup when the file changes or disappears during the save.
+- [x] Insert a line break before an item’s text. Insert and remove numbered items, reverse one insertion with a single undo, and restore a marker after deleting part of it. Leave hand-numbered, zero-padded, nested and neighboring lists as written.
+- [x] Check that the discard and flattened-save questions give their action no key equivalent and that canceling keeps the draft and its recovery copy. Hold autosave while a discard or page deletion question is open, including a second question above the first. These tests answer the question in code. No key is pressed in a real dialog.
 
 ## Large notebook results
 
@@ -76,6 +79,7 @@ The local template test changed backgrounds on a three-page Manta sample, insert
 ## Protect the user's work
 
 - [ ] Force quit the packaged app during typing and at multiple stages of a save. Recover an untitled meeting, then verify discard clears its local draft.
+- [ ] In the packaged app, press Return and Space on each discard question, on **Save flattened ink?** and on **Discard this recovery draft?** in the Backups & Drafts browser. Confirm that neither key discards anything, with and without keyboard navigation turned on in System Settings.
 - [ ] Review backup previews and restored copies with a large notebook. Exercise disk-full, read-only, interrupted writes and backup failures. Confirm there is always a readable original or verified backup.
 - [ ] Simulate a Partner update during an edit, including an identical modification timestamp. Keep both versions recoverable. Test offline edits on two devices and a delayed upload after reconnecting. Explain the limits of local conflict detection.
 - [ ] Verify a drawing operation that flattens stroke history always requires confirmation. Keep it out of autosave. Decide whether destructive ink tools should ship as opt-in features.

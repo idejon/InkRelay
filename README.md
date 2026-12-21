@@ -50,7 +50,7 @@ Choose **File → Open Recent** to switch notebooks. Press **⌘F** to search ty
 1. Choose **New Meeting** (⌘N) and start typing. On a notebook page, **Text** places the cursor below existing ink when space permits or resumes typing at the end of a page with one InkRelay text block.
 2. Click to move the cursor, or drag across text to select it. Text wraps automatically. On regularly ruled templates, new text follows the line spacing. You can also drag across blank paper to set a narrower width.
 3. Use the toolbar to style a selection or change what you type next. It includes headings, font, size, grayscale ink, bold (⌘B), italic (⌘I), underline (⌘U), strikethrough and alignment.
-4. Choose bullets, numbers or a checklist. **Return** continues the list. Press **Return** on an empty item to end it. Use **Tab** and **Shift-Tab** to indent and outdent. Use the checkmark button to toggle a task.
+4. Choose bullets, numbers or a checklist. **Return** continues the list and keeps a bullet you typed as `-` or `*`. Press **Return** before an item’s text to add an empty item above it, or on an empty item to end the list. A numbered list that counts up by one stays in order when you add or remove an item. Numbers you chose yourself are left alone. Use **Tab** and **Shift-Tab** to indent and outdent. Use the checkmark button to toggle a task.
 5. Click elsewhere, switch pages or press ⌘Return to apply the current edit. Delete all the text in an InkRelay text block to remove it. **Add Page** (⇧⌘N) opens a blank page ready for typing.
 6. Press **⌘S** to save to the open notebook, including formatted text and new pages. For a new meeting, choose a filename and location the first time.
 
@@ -110,7 +110,9 @@ Autosave is **on by default**. After the first change, InkRelay saves the open f
 
 InkRelay checks for local changes while you work and compares the open file again when you return to the app. If the file changes on disk while you are editing, saving pauses. Use **Export Copy** to preserve your edits before reloading. Moving, duplicating or erasing ink pauses autosave because it removes stroke history for that page. On pages with editable text, the Ink panel explains why these tools are locked. Use the Manta to erase individual strokes. Choose **Save** to confirm or **Export Copy** to keep a separate version.
 
-InkRelay verifies each new backup, recovery notebook and exported copy before it appears with its final filename. If a write fails, check available disk space and folder permissions before retrying.
+InkRelay verifies each new backup, recovery notebook and exported copy before it appears with its final filename. If a write fails, check available disk space and folder permissions before retrying. A save that fails after its backup was written removes that backup while the original is unchanged, so retries do not pile up copies.
+
+A question that would discard work or save flattened ink over the original has no default button. Click its action to confirm or press **Esc** to cancel. Autosave waits while the question is open.
 
 To experiment without changing the synced file, duplicate it first. **Export Copy** leaves the original open with its current autosave setting. View local backups under **File → Browse Backups & Drafts…**.
 
