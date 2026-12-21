@@ -92,6 +92,8 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
     @Published var list: ListKind?
     @Published var height: Int
     private(set) var styled = false
+    private var listEdit: (before: NSString, range: NSRange, replacement: String)?
+    private var renumbering = false
     private var focused = false
     var followCaretOnFocus = false
     var content: NSAttributedString { view.attributedString() }
@@ -215,7 +217,51 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
         view.followInsertion()
     }
     func textDidChange(_ notification: Notification) { didEdit() }
+
+    /// Remember an edit that can add or remove a numbered item. Undo and redo
+    /// restore exact text, and input method composition is not final yet.
+    func textView(
+        _ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?
+    ) -> Bool {
+        listEdit = nil
+        guard !renumbering, !history.isUndoing, !history.isRedoing, !view.hasMarkedText(),
+            let replacementString,
+            ListNumbering.mayRenumber(
+                storage.mutableString, replacing: affectedCharRange, with: replacementString)
+        else { return true }
+        listEdit = (NSString(string: storage.string), affectedCharRange, replacementString)
+        return true
+    }
+
+    /// Renumber the items below the change in the same undo group as the edit.
+    private func renumberList() -> Bool {
+        guard let edit = listEdit else { return false }
+        listEdit = nil
+        // The first keystroke of a composition is not marked text yet when it is proposed.
+        guard !view.hasMarkedText() else { return false }
+        let fixes = ListNumbering.fixes(before: edit.before, replacing: edit.range, with: edit.replacement)
+        // Only follow the change that was proposed. Leave anything else alone.
+        guard !fixes.isEmpty,
+            edit.before.replacingCharacters(in: edit.range, with: edit.replacement) == storage.string
+        else { return false }
+        let selection = view.selectedRange()
+        renumbering = true
+        defer { renumbering = false }
+        guard
+            view.shouldChangeText(
+                inRanges: fixes.map { NSValue(range: $0.range) }, replacementStrings: fixes.map(\.digits))
+        else { return false }
+        storage.beginEditing()
+        for fix in fixes.reversed() { storage.replaceCharacters(in: fix.range, with: fix.digits) }
+        storage.endEditing()
+        // The notification runs didEdit again with the final text.
+        view.didChangeText()
+        if selection.isValid(in: storage.length) { view.setSelectedRange(selection) }
+        return true
+    }
+
     private func didEdit() {
+        if renumberList() { return }
         MeetingLayout.indentContinuations(storage)
         let value = content
         let h = MeetingLayout.height(value, width: anchor.width)
@@ -294,6 +340,11 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
         let items = starts.map { MeetingLine(text.substring(with: $0)) }
         var remove = false
         if case .list(let kind) = change { remove = items.allSatisfy { $0.kind == kind } }
+        // New numbers continue the list directly above the selection.
+        var first = 1
+        if case .list(.numbers) = change, !remove {
+            first = ListNumbering.nextNumber(in: full, before: range.location, indent: items[0].indent)
+        }
         let edited = NSMutableAttributedString(attributedString: snippet)
         for i in starts.indices.reversed() {
             let line = items[i]
@@ -301,7 +352,7 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
             let attrs =
                 start < snippet.length
                 ? snippet.attributes(at: start, effectiveRange: nil) : view.typingAttributes
-            let prefix = change.prefix(for: line, index: i, remove: remove)
+            let prefix = change.prefix(for: line, index: i, remove: remove, first: first)
             let marker = NSAttributedString(string: prefix, attributes: attrs)
             edited.replaceCharacters(
                 in: NSRange(location: start, length: (line.indent + line.marker).utf16.count), with: marker)
@@ -309,7 +360,7 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
         let next: NSRange
         if selection.length == 0 {
             let adjustment = edited.length - range.length
-            let prefix = change.prefix(for: items[0], index: 0, remove: remove).utf16.count
+            let prefix = change.prefix(for: items[0], index: 0, remove: remove, first: first).utf16.count
             next = NSRange(location: max(range.location + prefix, selection.location + adjustment), length: 0)
         } else {
             next = NSRange(location: range.location, length: edited.length)
@@ -324,9 +375,16 @@ final class WritingSession: NSObject, ObservableObject, NSTextViewDelegate {
         let range = text.paragraphRange(for: selected)
         let line = MeetingLine(text.substring(with: range).trimmingCharacters(in: .newlines))
         guard let addition = line.continuation else { return false }
-        let target =
-            addition.isEmpty
-            ? NSRange(location: range.location, length: (line.indent + line.marker).utf16.count) : selected
+        let prefix = (line.indent + line.marker).utf16.count
+        if !addition.isEmpty, selected.location < range.location + prefix {
+            // Return before the text adds an empty item above, as list editors do.
+            // Splitting inside the marker would leave two markers on one line.
+            view.insertText(
+                line.indent + line.fresh + "\n",
+                replacementRange: NSRange(location: range.location, length: 0))
+            return true
+        }
+        let target = addition.isEmpty ? NSRange(location: range.location, length: prefix) : selected
         view.insertText(addition, replacementRange: target)
         return true
     }

@@ -91,6 +91,16 @@ public enum Storage {
     public static func save(
         _ note: Notebook, base: Notebook, to url: URL, backupFolder: URL, allowFlattenedInk: Bool = false
     ) throws -> URL {
+        try save(
+            note, base: base, to: url, backupFolder: backupFolder, allowFlattenedInk: allowFlattenedInk,
+            write: { try $0.write(contentsOf: $1) })
+    }
+
+    /// The `write` seam lets tests interrupt the replacement after the backup exists.
+    static func save(
+        _ note: Notebook, base: Notebook, to url: URL, backupFolder: URL, allowFlattenedInk: Bool,
+        write: (FileHandle, Data) throws -> Void
+    ) throws -> URL {
         guard !note.hasFlattenedInk || allowFlattenedInk else {
             throw NoteError.unsupported("Confirm the loss of stroke history before saving ink changes.")
         }
@@ -112,14 +122,22 @@ public enum Storage {
             attributes: [.posixPermissions: 0o700])
         try writeNew(base, to: backup)
 
-        let staged = try stage(note, nextTo: url)
         do {
-            guard try matches(base, at: url) else { throw NoteError.conflict }
-            guard rename(staged.path, url.path) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            let staged = try stage(note, nextTo: url, write: write)
+            do {
+                guard try matches(base, at: url) else { throw NoteError.conflict }
+                guard rename(staged.path, url.path) == 0 else {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+            } catch {
+                unlink(staged.path)
+                throw error
             }
         } catch {
-            unlink(staged.path)
+            // A retry after every edit would otherwise leave one full copy per attempt.
+            // The copy is redundant while the original still holds the same bytes.
+            // Keep it if the file changed or can no longer be read.
+            if (try? matches(base, at: url)) == true { unlink(backup.path) }
             throw error
         }
         return backup

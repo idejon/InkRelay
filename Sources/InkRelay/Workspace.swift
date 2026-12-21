@@ -250,13 +250,37 @@ final class Workspace: ObservableObject {
         return status
     }
 
-    func confirm(_ title: String, _ detail: String, _ action: String) -> Bool {
+    /// Return must never discard work. A destructive action has no key
+    /// equivalent, so it takes a deliberate click. Escape always cancels.
+    static func confirmation(_ title: String, _ detail: String, _ action: String, destructive: Bool)
+        -> NSAlert
+    {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = detail
-        alert.addButton(withTitle: action)
+        let button = alert.addButton(withTitle: action)
         alert.addButton(withTitle: "Cancel")
-        return alert.runModal() == .alertFirstButtonReturn
+        if destructive {
+            button.hasDestructiveAction = true
+            button.keyEquivalent = ""
+        }
+        return alert
+    }
+
+    /// Tests answer the dialog here instead of waiting on a modal session.
+    var prompt: @MainActor (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() }
+    private var questions = 0
+
+    /// Timers keep firing during a modal session. Hold autosave so that no save
+    /// slips in underneath the question. One question can open above another.
+    private func ask(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        questions += 1
+        defer { questions -= 1 }
+        return prompt(alert)
+    }
+
+    func confirm(_ title: String, _ detail: String, _ action: String, destructive: Bool = true) -> Bool {
+        ask(Self.confirmation(title, detail, action, destructive: destructive)) == .alertFirstButtonReturn
     }
     func discard() -> Bool {
         autosaveNow()
@@ -428,7 +452,7 @@ final class Workspace: ObservableObject {
             "This removes the page and its contents from this notebook. You can undo this change."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Delete Page").hasDestructiveAction = true
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        guard ask(alert) == .alertSecondButtonReturn else { return }
         guard requested == revision else {
             message = "The notebook changed. Select the page again before deleting."
             return
@@ -888,7 +912,7 @@ final class Workspace: ObservableObject {
 
     func autosaveNow() {
         guard canAutosave else { return }
-        guard writing?.view.hasMarkedText() != true else {
+        guard questions == 0, writing?.view.hasMarkedText() != true else {
             scheduleAutosave()
             return
         }
@@ -1004,7 +1028,7 @@ final class Workspace: ObservableObject {
             && !confirm(
                 "Export a flattened copy?",
                 "Edited ink pages lose their stroke history and individual stroke erasing. The source stays unchanged.",
-                "Export Copy")
+                "Export Copy", destructive: false)
         {
             return
         }
