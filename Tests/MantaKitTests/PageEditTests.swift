@@ -139,7 +139,7 @@ final class PageEditTests: XCTestCase {
         let original = try Fixture.make()
         try original.bytes.write(to: url)
         let w = Workspace(
-            defaults: try XCTUnwrap(UserDefaults(suiteName: id)), backups: folder.appendingPathComponent("backups"))
+            defaults: ScratchDefaults(), backups: folder.appendingPathComponent("backups"))
         w.open(url, addToRecents: false)
         w.insertPage(at: 1)
         w.autosaveNow()

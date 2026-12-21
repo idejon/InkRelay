@@ -133,12 +133,10 @@ final class TemplateTests: XCTestCase {
         let donor = try Fixture.make(ruled: true)
         try original.bytes.write(to: url)
         try donor.bytes.write(to: source)
-        let id = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        let defaults = ScratchDefaults()
         let editor = Workspace(defaults: defaults, backups: folder.appendingPathComponent("Backups"))
         defer {
             editor.autosave.cancel()
-            defaults.removePersistentDomain(forName: id)
             try? FileManager.default.removeItem(at: folder)
         }
         editor.open(url, addToRecents: false)
@@ -191,13 +189,12 @@ final class TemplateTests: XCTestCase {
         let id = UUID().uuidString
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(id)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        let defaults = ScratchDefaults()
         let w = Workspace(
             defaults: defaults, backups: folder.appendingPathComponent("Backups"),
             startupFile: folder.appendingPathComponent("Startup.json"))
         defer {
             w.autosave.cancel()
-            defaults.removePersistentDomain(forName: id)
             try? FileManager.default.removeItem(at: folder)
         }
         let file = folder.appendingPathComponent("Paper.note")

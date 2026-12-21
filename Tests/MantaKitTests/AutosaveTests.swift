@@ -11,7 +11,7 @@ final class AutosaveTests: XCTestCase {
         _ test: @MainActor (Workspace, URL, Notebook, UserDefaults) async throws -> Void
     ) async throws {
         let id = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        let defaults = ScratchDefaults()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(id)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent("Imported.note")
@@ -22,7 +22,6 @@ final class AutosaveTests: XCTestCase {
             delay: { fastTimer ? .milliseconds(40) : .seconds($0) })
         defer {
             workspace.autosave.cancel()
-            defaults.removePersistentDomain(forName: id)
             try? FileManager.default.removeItem(at: directory)
         }
         workspace.open(url, addToRecents: false)

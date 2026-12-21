@@ -14,7 +14,7 @@ final class ContinuationTests: XCTestCase {
         let url = directory.appendingPathComponent("List.note")
         let original = try Fixture.make(ruled: true)
         try original.bytes.write(to: url)
-        let w = Workspace(defaults: try XCTUnwrap(UserDefaults(suiteName: id)), backups: directory)
+        let w = Workspace(defaults: ScratchDefaults(), backups: directory)
         w.open(url, addToRecents: false)
         XCTAssertTrue(w.autoContinue)
         let session = try XCTUnwrap(w.writing)
@@ -60,7 +60,7 @@ final class ContinuationTests: XCTestCase {
 
     @MainActor
     func testAutomaticContinuationPreservesUnsavedPrefixOnUndo() async throws {
-        let w = Workspace(defaults: try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)))
+        let w = Workspace(defaults: ScratchDefaults())
         w.newMeeting()
         let session = try XCTUnwrap(w.writing)
         session.view.insertText("Agenda", replacementRange: session.view.selectedRange())
@@ -106,9 +106,7 @@ final class ContinuationTests: XCTestCase {
 
     @MainActor
     func testOptOutAndManualContinuation() async throws {
-        let id = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
-        defer { defaults.removePersistentDomain(forName: id) }
+        let defaults = ScratchDefaults()
         let w = Workspace(defaults: defaults)
         w.autoContinue = false
         XCTAssertFalse(Workspace(defaults: defaults).autoContinue)
@@ -127,7 +125,7 @@ final class ContinuationTests: XCTestCase {
 
     @MainActor
     func testReturnMovesKeyboardFocusAndContinuesNumbering() async throws {
-        let w = Workspace(defaults: try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)))
+        let w = Workspace(defaults: ScratchDefaults())
         w.newMeeting()
         let host = NSHostingView(rootView: Editor(model: w).frame(width: 1080, height: 740))
         let window = NSWindow(
@@ -158,7 +156,7 @@ final class ContinuationTests: XCTestCase {
 
     @MainActor
     func testSelectionAndFailedContinuationPreserveDraft() async throws {
-        let w = Workspace(defaults: try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)))
+        let w = Workspace(defaults: ScratchDefaults())
         w.newMeeting()
         let session = try XCTUnwrap(w.writing)
         let original = w.snapshot?.note.bytes
@@ -186,7 +184,7 @@ final class ContinuationTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("Review.note")
         let w = Workspace(
-            defaults: try XCTUnwrap(UserDefaults(suiteName: id)),
+            defaults: ScratchDefaults(),
             backups: folder.appendingPathComponent("backups"))
         w.newMeeting()
         try w.writeExport(to: url, addToRecents: false)
@@ -239,7 +237,7 @@ final class ContinuationTests: XCTestCase {
         let url = folder.appendingPathComponent("Returned.note")
         try data.write(to: url)
         let w = Workspace(
-            defaults: try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)),
+            defaults: ScratchDefaults(),
             backups: folder.appendingPathComponent("Backups"))
         w.open(url, addToRecents: false)
         let point = CGPoint(x: 120, y: 320)

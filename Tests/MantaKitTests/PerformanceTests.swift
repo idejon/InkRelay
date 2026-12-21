@@ -46,7 +46,7 @@ final class PerformanceTests: XCTestCase {
         let file = root.appendingPathComponent("Synthetic.note")
         let bytes = try createNotebook(at: file)
         let w = Workspace(
-            defaults: try XCTUnwrap(UserDefaults(suiteName: id)),
+            defaults: ScratchDefaults(),
             backups: root.appendingPathComponent("Backups"),
             startupFile: root.appendingPathComponent("Startup.json"))
         func measure(_ action: () -> Void) -> Double {

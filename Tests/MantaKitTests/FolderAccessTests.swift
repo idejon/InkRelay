@@ -7,13 +7,10 @@ final class FolderAccessTests: XCTestCase {
     @MainActor
     private func fixture(_ body: (UserDefaults, URL) throws -> Void) throws {
         let name = "InkRelay-tests-" + UUID().uuidString
-        let preferences = try XCTUnwrap(UserDefaults(suiteName: name))
+        let preferences = ScratchDefaults()
         let root = FileManager.default.temporaryDirectory.appending(path: name)
         let folder = root.appending(path: "Supernote/Note", directoryHint: .isDirectory)
-        defer {
-            preferences.removePersistentDomain(forName: name)
-            try? FileManager.default.removeItem(at: root)
-        }
+        defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try body(preferences, folder)
     }

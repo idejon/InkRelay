@@ -9,8 +9,19 @@ swift test -c release
 ./scripts/build-app.sh
 ./scripts/test-deploy.sh
 xcrun swift-format format --in-place --recursive Package.swift Sources Tests scripts
+xcrun swift-format lint --strict --recursive Package.swift Sources Tests scripts
+shellcheck scripts/*.sh scripts/*.command
 git diff --check
 ```
+
+CI runs the same format and shell checks. It also repeats the tests with the address and thread sanitizers, on a macOS 15 image and on an Intel runner. To run a sanitizer locally, use an optimized build. An unoptimized one ran for 18 minutes here without finishing.
+
+```sh
+swift test -c release --sanitize=address
+INKRELAY_MUTATIONS=100 swift test -c release --sanitize=thread
+```
+
+Tests take their preferences from `ScratchDefaults()`. A suite made with `UserDefaults(suiteName:)` leaves a file in `~/Library/Preferences` for every test that writes a value, even after the domain is removed.
 
 The deployment test runs against a temporary install directory, with simulated Launch Services and Spotlight commands. It checks repeated updates, rollback, and protection of unrelated and newer installations.
 
@@ -21,6 +32,22 @@ INKRELAY_VISION=1 swift test -c release --filter testLocalVisionRecognition
 ```
 
 A passing Vision smoke test does not establish handwriting accuracy. Check a handwritten sample separately. For UI changes, create the synthetic window preview with `INKRELAY_PREVIEW="$PWD/docs/editor.png" swift test -c release --filter testPreview`. Review the image before committing it.
+
+## Damaged files and limits
+
+`ParserMutationTests` damages a synthetic notebook in 400 seeded ways on every run: flipped bits, lengths at their limits, references pointed at other blocks, cuts and missing slices. Each file must be refused or read without a trap. Where an edit is still accepted, it may only append, the result must open again, and a second edit on the same page must leave the damaged bytes in place. The test also fails if too few files open, too few are refused, or too few edits are accepted, so it cannot quietly stop reaching the page reader. Raise the count to search further.
+
+```sh
+INKRELAY_MUTATIONS=20000 swift test -c release --filter testDamagedNotebooks
+```
+
+The seed is fixed, so each round damages the same structure in the same way on every run. The sample’s page identifier and text timestamps differ between runs. To keep the bytes of the round being read, name a folder. A trap in the reader then leaves `mutation.note` and `mutation.txt` behind.
+
+```sh
+INKRELAY_MUTATION_KEEP=/path/to/folder swift test -c release --filter testDamagedNotebooks
+```
+
+`ParserLimitTests` checks these limits at the last accepted value and the next: 5,000 pages, 256 MiB in memory and on disk, 150,000 paths on a page, 50,000 tags, 2 MiB in a metadata block, 64 MiB in any block, 65,536 bytes of text in a record and 96 bytes in a template name. The raster block, typography index and meeting text limits have no boundary test yet. When a reader gains a limit or a new block type, add a case to both.
 
 ## Large notebook benchmark
 

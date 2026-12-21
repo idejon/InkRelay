@@ -7,12 +7,9 @@ final class LaunchTests: XCTestCase {
     @MainActor
     private func fixture(_ run: (UserDefaults, URL, URL, Notebook) throws -> Void) throws {
         let name = "InkRelay-launch-" + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let defaults = ScratchDefaults()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-        defer {
-            defaults.removePersistentDomain(forName: name)
-            try? FileManager.default.removeItem(at: folder)
-        }
+        defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent("First meeting.note")
         let note = try Notebook.newMeeting().addingPage().addingPage()

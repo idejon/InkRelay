@@ -9,13 +9,10 @@ final class RecoveryTests: XCTestCase {
         async throws
     {
         let id = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        let defaults = ScratchDefaults()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(id, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer {
-            defaults.removePersistentDomain(forName: id)
-            try? FileManager.default.removeItem(at: folder)
-        }
+        defer { try? FileManager.default.removeItem(at: folder) }
         try await run(folder) {
             Workspace(
                 defaults: defaults, backups: folder.appendingPathComponent("Backups"),
