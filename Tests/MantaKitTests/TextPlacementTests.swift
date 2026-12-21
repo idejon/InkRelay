@@ -62,7 +62,7 @@ final class TextPlacementTests: XCTestCase {
         let url = folder.appendingPathComponent("Meeting.note")
         let original = try Fixture.make()
         try original.bytes.write(to: url)
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let defaults = ScratchDefaults()
         let editor = Workspace(defaults: defaults, backups: folder.appendingPathComponent("Backups"))
         editor.open(url, addToRecents: false)
         let start = CGPoint(x: 90, y: 90)

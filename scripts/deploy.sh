@@ -62,7 +62,7 @@ install_app() (
 
     # Stage on the destination volume so the final moves are local renames.
     stage=$(mktemp -d "$(dirname "$destination")/.inkrelay.XXXXXXXX")
-    # shellcheck disable=SC2329 # Invoked by the EXIT trap below.
+    # shellcheck disable=SC2317,SC2329 # Invoked by the EXIT trap below.
     cleanup_install() {
         if [[ -d "$stage/previous" ]]; then
             if [[ -e "$destination" || -L "$destination" ]]; then

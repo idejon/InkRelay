@@ -37,6 +37,8 @@ Repeat the following on the release candidate. Wait for sync to finish after eac
 - [x] Recover an untitled meeting, a formatted draft and an overflowing block into separate documents. Retain the warning for flattened ink.
 - [x] Verify a failed backup leaves the source intact. Detect a same-timestamp file replacement with an unsaved draft.
 - [x] Find live typed text across pages, skip retired entries and verify selection after a Unicode match.
+- [x] Open 400 seeded mutations of a synthetic notebook on every run. Each is refused or read without a trap. An accepted edit, and a second edit on the same page, only append. A local run of 20,000 mutations on December 21, 2026 found no crash.
+- [x] Check reader limits at the last accepted value and the next: 5,000 pages, 256 MiB, 150,000 paths, 50,000 tags, 2 MiB of metadata, 64 MiB in a block, 65,536 bytes of text and a 96-byte template name. Refuse repeated, missing and out-of-range references while other pages stay readable.
 - [x] Re-edit multiline text after a simulated device rewrite removes Mac style data. Check the surrounding ink and opaque path records after autosave.
 - [x] Check automatic continuation, keyboard focus after Return, Unicode line breaks, numbering after repeated saves, opt-out, undo, redo and draft recovery.
 - [x] Verify an in-place update with unchanged size and modification time on reactivation, both with and without a local edit.

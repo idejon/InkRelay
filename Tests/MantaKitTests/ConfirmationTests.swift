@@ -12,7 +12,7 @@ final class ConfirmationTests: XCTestCase {
         _ test: @MainActor (Workspace, URL) async throws -> Void
     ) async throws {
         let id = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: id))
+        let defaults = ScratchDefaults()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(id, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let workspace = Workspace(
@@ -21,7 +21,6 @@ final class ConfirmationTests: XCTestCase {
         defer {
             workspace.autosave.cancel()
             workspace.clearRecovery()
-            defaults.removePersistentDomain(forName: id)
             try? FileManager.default.removeItem(at: folder)
         }
         try await test(workspace, folder)

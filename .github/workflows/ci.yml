@@ -23,6 +23,8 @@ jobs:
           fi
       - name: Show toolchain
         run: swift --version
+      - name: Check formatting
+        run: xcrun swift-format lint --strict --recursive Package.swift Sources Tests scripts
       - name: Run tests
         run: swift test -c release
       - name: Exercise Apple Vision when available
@@ -61,3 +63,57 @@ jobs:
           path: InkRelay.zip
           if-no-files-found: error
           retention-days: 14
+
+  sanitize:
+    name: sanitize (${{ matrix.sanitizer }})
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address, thread]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      # An unoptimized build with the address sanitizer did not finish in 18 minutes.
+      # The thread sanitizer is the slow one, so it reads fewer damaged files.
+      - name: Run tests with the ${{ matrix.sanitizer }} sanitizer
+        env:
+          INKRELAY_MUTATIONS: ${{ matrix.sanitizer == 'thread' && '100' || '400' }}
+        run: swift test -c release --sanitize=${{ matrix.sanitizer }}
+
+  compatibility:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26-intel]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      # The image's default Xcode 16.4 has Swift 6.1, which does not compile the app.
+      - name: Select the newest Xcode 26
+        if: matrix.os == 'macos-15'
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+      - name: Show toolchain
+        run: |
+          sw_vers
+          uname -m
+          xcode-select -p
+          swift --version
+      - name: Run tests
+        run: swift test -c release
+
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check shell scripts
+        run: shellcheck scripts/*.sh scripts/*.command

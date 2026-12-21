@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # Actions are pinned by commit. Dependabot proposes the new commit and tag.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
