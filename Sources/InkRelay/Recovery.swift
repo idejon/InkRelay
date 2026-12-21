@@ -98,6 +98,8 @@ final class DraftStore {
         timer = nil
     }
 
+    func isActive(_ folder: URL) -> Bool { folder.lastPathComponent == active?.lastPathComponent }
+
     func checkpoint(_ note: Notebook, revision: Int, title: String, page: Int, text: DraftText?) throws {
         cancel()
         let folder = active ?? root.appendingPathComponent(UUID().uuidString, isDirectory: true)

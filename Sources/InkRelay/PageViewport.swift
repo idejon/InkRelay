@@ -81,6 +81,7 @@ struct WindowModeReader: NSViewRepresentable {
             let center = NotificationCenter.default
             center.removeObserver(self)
             guard let window else { return }
+            model?.window = window
             for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
                 center.addObserver(self, selector: #selector(modeChanged(_:)), name: name, object: window)
             }
