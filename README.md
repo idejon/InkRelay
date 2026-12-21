@@ -15,7 +15,9 @@ InkRelay reads native `.note` files. Start typing on the page, format a heading 
 
 ## Build and run
 
-Use macOS 14 or later and a Swift 6 toolchain with the macOS SDK. The app has no third-party runtime dependencies.
+Build with Xcode 26 or later. Xcode 16.4, with Swift 6.1, does not compile it. The app has no third-party runtime dependencies.
+
+The build is for the Mac that makes it, Apple silicon or Intel. It is not a universal app. CI runs the tests on macOS 26 on both, and on macOS 15 on Apple silicon. The package declares macOS 14 as its minimum, but nothing has been run there, and CI does not launch the packaged app on Intel or on macOS 15.
 
 ```sh
 git clone https://github.com/idejon/InkRelay.git
