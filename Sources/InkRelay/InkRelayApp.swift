@@ -18,13 +18,22 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func showAbout() {
         about.makeKeyAndOrderFront(nil)
     }
+    private var keys: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        // The Edit menu's Undo belongs to the window and knows nothing of page
+        // changes. Every other key, and these two anywhere else, pass through.
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let command = Workspace.HistoryCommand(event), self.workspace.perform(command)
+            else { return event }
+            return nil
+        }
         // Give SwiftUI a turn to deliver a launch URL before considering history.
         DispatchQueue.main.async { [weak self] in
             self?.workspace.restoreAtLaunch { NSDocumentController.shared.recentDocumentURLs.first }
+            self?.workspace.tidy()
         }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

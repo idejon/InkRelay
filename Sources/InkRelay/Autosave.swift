@@ -90,8 +90,21 @@ struct SavingSettings: View {
                     "Save a new meeting once to choose its location. InkRelay keeps local backups and pauses if the file changes on disk or an ink edit needs confirmation."
                 )
             }
+            Section {
+                Picker("Keep backups for", selection: $workspace.backupDays) {
+                    ForEach(Housekeeping.periods, id: \.self) { days in
+                        Text(Housekeeping.label(days)).tag(days)
+                    }
+                }
+            } header: {
+                Text("Backups")
+            } footer: {
+                Text(
+                    "Older backups move to the Trash when InkRelay opens. The five most recent backups of each notebook always stay."
+                )
+            }
         }
-        .formStyle(.grouped).frame(width: 440, height: 482)
+        .formStyle(.grouped).frame(width: 440, height: 590)
     }
 }
 
