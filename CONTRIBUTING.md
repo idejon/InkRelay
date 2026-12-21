@@ -59,6 +59,16 @@ INKRELAY_BENCHMARK=1 swift test -c release --filter testLargeNotebook
 
 The test creates a synthetic 100-page notebook with dense ink, types on page 50 and checks 12 recovery checkpoints and autosaves. It measures text insertion, recovery and saving separately on the main actor. It also checks file growth, backup count and restoration into an unnamed notebook. Peak resident memory includes the test runner and fixture creation. Compare repeated runs on the same Mac. These local timings exclude window rendering. CI does not enforce a time threshold.
 
+To see how long one autosave keeps the main thread at several notebook sizes, run:
+
+```sh
+INKRELAY_BENCHMARK=1 swift test -c release --filter testSaveLatencyBySize
+```
+
+The test builds notebooks of 2, 10, 40, 100 and 300 dense pages and autosaves each 40 times through the app's workspace. The first edit of a page appends a copy of it, so the notebooks are 1.3 MB to 127 MB as saved. The test then times the steps of the file work on a second notebook of the same size: the wait for the drive, handing the backup to the drive, writing the replacement, one comparison read, one copy and one SHA-256 digest of the notebook.
+
+`INKRELAY_BENCHMARK_PAGES` takes a comma-separated list of page counts from 2 to 500. `INKRELAY_BENCHMARK_ROUNDS` sets the saves per size, with a minimum of 4. The largest default size needs about 1 GB of free space in the temporary folder. A run that is stopped early leaves its files there.
+
 ## Independent format check
 
 Use a separate checkout of [Supernote Editor](https://github.com/troussos/supernote-editor) and Python 3.12. This is the same backend and revision used in CI.
