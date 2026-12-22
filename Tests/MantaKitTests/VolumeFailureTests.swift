@@ -370,28 +370,31 @@ final class VolumeFailureTests: XCTestCase {
     }
 
     /// A new notebook takes its name through a rename that refuses a name
-    /// already in use. ExFAT and FAT volumes cannot do that. There the name
-    /// is reserved with an empty file and the finished notebook is moved
-    /// onto it.
+    /// already in use. An ExFAT volume cannot do that. There the name is
+    /// reserved with an empty file and the finished notebook is moved onto it.
     func testANewNotebookOnAnExFATVolumeTakesAFreeNameAndRefusesOneInUse() throws {
-        try newNotebook(onVolumeFormatted: "ExFAT")
+        try newNotebook(onVolumeFormatted: "ExFAT", answers: [ENOTSUP])
     }
 
+    /// A FAT32 volume has no such rename on macOS 27 and has one on macOS 15
+    /// and 26. Either way a free name is taken and a name in use is refused.
     func testANewNotebookOnAFAT32VolumeTakesAFreeNameAndRefusesOneInUse() throws {
-        try newNotebook(onVolumeFormatted: "MS-DOS FAT32")
+        try newNotebook(onVolumeFormatted: "MS-DOS FAT32", answers: [0, ENOTSUP])
     }
 
-    private func newNotebook(onVolumeFormatted format: String) throws {
+    /// `answers` lists what the volume itself may say to a rename that must
+    /// not replace a file, whatever the names: zero, or the reason it cannot.
+    private func newNotebook(onVolumeFormatted format: String, answers: Set<Int32>) throws {
         try withVolume(megabytes: 40, format: format) { volume, local, base in
             let notes = try folder("Notes", in: volume.mount)
 
-            // The volume refuses the rename itself, whatever the names.
             let probe = notes.appendingPathComponent("Probe")
             try Data("probe".utf8).write(to: probe)
             let renamed = notes.appendingPathComponent("Renamed")
-            XCTAssertEqual(renamex_np(probe.path, renamed.path, UInt32(RENAME_EXCL)), -1)
-            XCTAssertEqual(errno, ENOTSUP)
-            try manager.removeItem(at: probe)
+            let answer = renamex_np(probe.path, renamed.path, UInt32(RENAME_EXCL)) == 0 ? 0 : errno
+            XCTAssertTrue(answers.contains(answer), String(cString: strerror(answer)))
+            print("VOLUME \(format), a rename that must not replace:", answer == 0 ? "done" : "not supported")
+            try manager.removeItem(at: answer == 0 ? renamed : probe)
 
             let copy = notes.appendingPathComponent("Copy.note")
             try Storage.export(base, to: copy)
