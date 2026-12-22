@@ -373,18 +373,112 @@ final class RecoveryTests: XCTestCase {
         }
     }
 
-    func testEditedRollingBackupIsNeverRemoved() throws {
+    /// Record four automatic backups of the same three bytes. `change` runs
+    /// on the third one straight after it is recorded, while it is the rolling
+    /// backup. Returns the names left in the folder.
+    private func backupsLeft(after change: (URL) throws -> Void) throws -> [String] {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         var tracker = AutomaticBackups()
         let data = Data([1, 2, 3])
-        for index in 0..<3 {
+        for index in 0..<4 {
             let file = folder.appendingPathComponent(String(index))
             try data.write(to: file)
-            tracker.record(file, previous: data)
-            if index == 1 { try Data([4, 5, 6]).write(to: file) }
+            tracker.record(file, size: data.count)
+            if index == 2 {
+                // Longer than the clock step of any file time on a local volume.
+                usleep(2_000)
+                try change(file)
+            }
         }
-        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("1")), Data([4, 5, 6]))
+        return try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+    }
+
+    func testSupersededRollingBackupIsRemovedAndTheFirstIsKept() throws {
+        // The first is the file from before autosave began. The last is the rollback point.
+        XCTAssertEqual(try backupsLeft { _ in }, ["0", "3"])
+    }
+
+    func testEditedRollingBackupIsNeverRemoved() throws {
+        var kept: Data?
+        let left = try backupsLeft { file in
+            try Data([4, 5, 6]).write(to: file)
+            kept = try Data(contentsOf: file)
+        }
+        XCTAssertEqual(left, ["0", "2", "3"])
+        XCTAssertEqual(kept, Data([4, 5, 6]))
+    }
+
+    func testRollingBackupEditedWithItsDateRestoredIsNeverRemoved() throws {
+        let left = try backupsLeft { file in
+            var before = stat()
+            XCTAssertEqual(lstat(file.path, &before), 0)
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.write(contentsOf: Data([4, 5, 6]))
+            try handle.close()
+            // Put back the exact times a program is able to set.
+            let times = [before.st_atimespec, before.st_mtimespec]
+            XCTAssertEqual(utimensat(AT_FDCWD, file.path, times, 0), 0)
+            var after = stat()
+            XCTAssertEqual(lstat(file.path, &after), 0)
+            XCTAssertEqual(after.st_ino, before.st_ino)
+            XCTAssertEqual(after.st_size, before.st_size)
+            XCTAssertEqual(after.st_mtimespec.tv_sec, before.st_mtimespec.tv_sec)
+            XCTAssertEqual(after.st_mtimespec.tv_nsec, before.st_mtimespec.tv_nsec)
+        }
+        XCTAssertEqual(left, ["0", "2", "3"])
+    }
+
+    func testReplacedRollingBackupIsNeverRemoved() throws {
+        // The same bytes under the same name, but a different file.
+        XCTAssertEqual(
+            try backupsLeft { try Data([1, 2, 3]).write(to: $0, options: .atomic) }, ["0", "2", "3"])
+    }
+
+    func testRollingBackupWithNewPermissionsIsNeverRemoved() throws {
+        // Nothing was written, so only the change time moved.
+        let left = try backupsLeft { file in
+            var before = stat()
+            XCTAssertEqual(lstat(file.path, &before), 0)
+            XCTAssertEqual(chmod(file.path, 0o600), 0)
+            var after = stat()
+            XCTAssertEqual(lstat(file.path, &after), 0)
+            XCTAssertEqual(after.st_mtimespec.tv_sec, before.st_mtimespec.tv_sec)
+            XCTAssertEqual(after.st_mtimespec.tv_nsec, before.st_mtimespec.tv_nsec)
+        }
+        XCTAssertEqual(left, ["0", "2", "3"])
+    }
+
+    func testLinkAtTheRollingBackupNameIsLeftAlone() throws {
+        let left = try backupsLeft { file in
+            let kept = file.deletingLastPathComponent().appendingPathComponent("kept")
+            try FileManager.default.moveItem(at: file, to: kept)
+            try FileManager.default.createSymbolicLink(at: file, withDestinationURL: kept)
+        }
+        XCTAssertEqual(left, ["0", "2", "3", "kept"])
+    }
+
+    func testRenamedRollingBackupIsLeftAlone() throws {
+        let left = try backupsLeft { file in
+            try FileManager.default.moveItem(
+                at: file, to: file.deletingLastPathComponent().appendingPathComponent("moved"))
+        }
+        XCTAssertEqual(left, ["0", "3", "moved"])
+    }
+
+    func testBackupOfAnotherLengthIsNeverTracked() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var tracker = AutomaticBackups()
+        for index in 0..<4 {
+            let file = folder.appendingPathComponent(String(index))
+            try Data([1, 2, 3]).write(to: file)
+            // The second copy is not as long as the version it should hold.
+            tracker.record(file, size: index == 1 ? 4 : 3)
+        }
+        XCTAssertEqual(
+            try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(), ["0", "1", "3"])
     }
 }

@@ -1,4 +1,4 @@
-import CryptoKit
+import Darwin
 import SwiftUI
 
 /// One pending save per document. Continuous typing does not push the deadline back.
@@ -129,23 +129,44 @@ struct AutosaveIndicator: View {
 }
 
 /// Keep the pre-autosave file and the latest rollback point per open document.
-/// Manual backups are never tracked here. Retire a superseded backup only if
-/// it still matches the bytes saved at that point, even after a shorter edit.
+/// Manual backups are never tracked here. Retire a superseded backup only
+/// while it is still the file that was there when its save returned. A backup
+/// that has been edited, replaced or touched since then stays.
 struct AutomaticBackups {
-    private var retainedFirst = false
-    private var rolling: (url: URL, size: Int, digest: SHA256.Digest)?
+    /// Which file a name refers to, and when it last changed. Any write moves
+    /// the modification time. The change time also moves when the file is
+    /// renamed or given new attributes, and no program can set it back.
+    private struct Stamp: Equatable {
+        let device: Int32
+        let file: UInt64
+        let size: Int64
+        let modified: [Int]
+        let changed: [Int]
 
-    mutating func record(_ url: URL, previous: Data) {
+        init?(_ url: URL) {
+            var info = stat()
+            guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+            device = info.st_dev
+            file = info.st_ino
+            size = info.st_size
+            modified = [info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec]
+            changed = [info.st_ctimespec.tv_sec, info.st_ctimespec.tv_nsec]
+        }
+    }
+
+    private var retainedFirst = false
+    private var rolling: (url: URL, written: Stamp)?
+
+    /// `size` is the length of the version that `url` now holds. A copy of
+    /// any other length is not the one that was written, so it is not tracked.
+    mutating func record(_ url: URL, size: Int) {
         guard retainedFirst else {
             retainedFirst = true
             return
         }
-        if let rolling,
-            let saved = try? Data(contentsOf: rolling.url, options: .mappedIfSafe),
-            saved.count == rolling.size, SHA256.hash(data: saved) == rolling.digest
-        {
+        if let rolling, Stamp(rolling.url) == rolling.written {
             try? FileManager.default.removeItem(at: rolling.url)
         }
-        rolling = (url, previous.count, SHA256.hash(data: previous))
+        rolling = Stamp(url).flatMap { $0.size == Int64(size) ? (url, $0) : nil }
     }
 }

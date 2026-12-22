@@ -1,5 +1,4 @@
 import AppKit
-import CryptoKit
 import Darwin
 import XCTest
 
@@ -196,7 +195,6 @@ final class PerformanceTests: XCTestCase {
             var writes = [Double]()
             var compares = [Double]()
             var copies = [Double]()
-            var digests = [Double]()
             for i in 1...rounds {
                 try autoreleasepool {
                     let previous = base
@@ -224,7 +222,6 @@ final class PerformanceTests: XCTestCase {
                     let spare = folder.appendingPathComponent("Copy-\(i).note")
                     copies.append(try timed { try Storage.writeNew(note, to: spare) }.ms)
                     unlink(spare.path)
-                    digests.append(timed { SHA256.hash(data: note.bytes) }.ms)
                     edits.append(edit.ms)
                     saves.append(save.ms)
                     devices.append(device)
@@ -246,7 +243,6 @@ final class PerformanceTests: XCTestCase {
             print("BENCH     write the replacement ms", summary(writes))
             print("BENCH     one comparison read ms", summary(compares))
             print("BENCH     one copy written and read back ms", summary(copies))
-            print("BENCH   one digest of the notebook ms", summary(digests))
             print("BENCH   apply the edit ms", summary(edits))
         }
     }

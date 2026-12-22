@@ -1036,7 +1036,7 @@ final class Workspace: ObservableObject {
             }
             let backup = try Storage.save(
                 updated, base: base, to: source, backupFolder: backups, allowFlattenedInk: !automatic)
-            if automatic { automaticBackups.record(backup, previous: base.bytes) }
+            if automatic { automaticBackups.record(backup, size: base.bytes.count) }
             clearRecovery()
             self.base = saved
             snapshot = Snapshot(note: saved)

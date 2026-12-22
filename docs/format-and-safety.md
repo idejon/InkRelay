@@ -26,7 +26,7 @@ The writer appends the new bitmap, layer descriptor, path table, page descriptor
 
 Each open starts with an immutable copy of every byte read from disk. After a content edit, InkRelay keeps the page number and starting offset of the replacement blocks in memory. A consecutive edit to that page rebuilds its complete main layer, typography, path table, page metadata and footer from the latest state, using the same starting offset. Each undo snapshot retains its own complete bytes. A change on another page, a structural edit, a template change, an export with a new identity or a fresh open establishes a new boundary.
 
-This bounds growth during continuous typing. It does not compact previously saved history or arbitrary device data. The save path still validates the original file against the most recent on-disk baseline, even when the new version is shorter. The rolling backup is removed only when its length and SHA-256 digest still match the version InkRelay created.
+This bounds growth during continuous typing. It does not compact previously saved history or arbitrary device data. The save path still validates the original file against the most recent on-disk baseline, even when the new version is shorter. When a save returns, InkRelay notes which file its rolling backup is: the volume, file number, length, modification time and change time. The backup is removed only while all five still match. Its contents are not read again. A backup that was edited, replaced, renamed or given new attributes after that save stays.
 
 ### Page order and history
 
