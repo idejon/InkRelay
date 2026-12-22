@@ -166,7 +166,7 @@ Not covered: the app's window, macOS versions other than 27.3, a FAT16 volume, a
 
 - [ ] Cold launch from Finder and Spotlight, then double-click a different notebook. Check first-save behavior, disabled restoration, unavailable folders, changed permissions, duplicate filenames and a shorter synced notebook. Verify with an actual protected Partner folder.
 - [ ] Run a long meeting with a large, ink-heavy notebook. Measure typing latency during autosave, peak memory, file growth and backup space. Test keyboard-only navigation, VoiceOver, dark mode, full screen and a small laptop display.
-- [ ] Run the [automated checks](../CONTRIBUTING.md) on the minimum supported and current macOS versions. Include malformed and unsupported files, undo after autosave, repeated deployment and the independent format verifier.
+- [ ] Run the [automated checks](../CONTRIBUTING.md) on the minimum supported and current macOS versions. Include malformed and unsupported files, undo after autosave, repeated deployment and the independent format verifier. The minimum is macOS 15 from 0.6.6. CI runs the test suite there on Apple silicon. The packaged app, the deployment test and the format verifier have not run on macOS 15.
 - [ ] For downloadable builds, use [Developer ID signing and notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution). Download the actual release on a clean Mac, verify launch, upgrade and rollback, then publish compatibility limits and recovery steps with the artifact.
 
 ## After the core workflow is stable
