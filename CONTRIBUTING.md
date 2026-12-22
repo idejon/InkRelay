@@ -27,7 +27,7 @@ Tests take their preferences from `ScratchDefaults()`. A suite made with `UserDe
 
 The deployment test runs against a temporary install directory, with simulated Launch Services and Spotlight commands. It checks repeated updates, rollback, and protection of unrelated and newer installations.
 
-CI builds with Swift 6.2.4 (Xcode 26.3) and newer. Swift 6.1.2 (Xcode 16.4) fails to compile `WritingSession.swift`. The package declares macOS 14 as its minimum, and no test has run there. The default suite skips the private-device integration check and the optional Vision check. To exercise optical character recognition on generated printed text, run the following on a Mac with Apple Vision available.
+CI builds with Swift 6.2.4 (Xcode 26.3) and newer. Swift 6.1.2 (Xcode 16.4) fails to compile `WritingSession.swift`. The package and the app bundle declare macOS 15 as their minimum, which is the oldest version CI runs the tests on. No test has run on macOS 14. The default suite skips the private-device integration check and the optional Vision check. To exercise optical character recognition on generated printed text, run the following on a Mac with Apple Vision available.
 
 ```sh
 INKRELAY_VISION=1 swift test -c release --filter testLocalVisionRecognition
