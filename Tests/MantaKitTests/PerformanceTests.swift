@@ -8,30 +8,8 @@ import XCTest
 
 /// Opt in for release profiling. Never collect data from the user's notebooks.
 final class PerformanceTests: XCTestCase {
-    /// Each page carries the same dense bitmap, about 0.42 MB.
     private func createNotebook(at url: URL, pages: Int = 100) throws -> Int {
-        let seed = try Fixture.make(ink: false)
-        let page = try seed.page(0)
-        var bytes = seed.bytes
-        var directory = seed.footer
-        // A dense field of short marks on the top part of every page.
-        var pixels = page.main
-        for y in 100..<1100 {
-            for x in stride(from: 120 + y % 7, to: 1800, by: 16) {
-                let start = y * Canvas.width + x
-                for i in 0..<4 { pixels[start + i] = Canvas.ink }
-            }
-        }
-        let bitmap = Canvas.encode(pixels)
-        for number in 1...pages {
-            var layer = page.layer
-            layer["LAYERBITMAP"] = String(bytes.add(bitmap))
-            var meta = page.metadata
-            meta["MAINLAYER"] = String(bytes.add(layer.bytes))
-            meta["PAGEID"] = "P\(number)"
-            directory["PAGE\(number)"] = String(bytes.add(meta.bytes))
-        }
-        bytes.finish(directory)
+        let bytes = try Fixture.dense(pages: pages)
         try bytes.write(to: url, options: .withoutOverwriting)
         return bytes.count
     }

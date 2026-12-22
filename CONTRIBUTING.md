@@ -23,6 +23,8 @@ INKRELAY_MUTATIONS=100 swift test -c release --sanitize=thread
 
 Tests take their preferences from `ScratchDefaults()`. A suite made with `UserDefaults(suiteName:)` leaves a file in `~/Library/Preferences` for every test that writes a value, even after the domain is removed.
 
+`VolumeFailureTests` runs saves against real volumes that are full, read-only or formatted as ExFAT. Each test creates a small disk image with `hdiutil` and mounts it under the temporary folder, where Finder does not show it. Together they add about 20 seconds. On a Mac that cannot create or mount an image they are skipped, and the test log says why. When the `CI` environment variable is set, that is a failure instead, so the tests cannot quietly stop running. A test that is stopped early leaves its image mounted until the Mac restarts. `hdiutil info` lists it and `hdiutil detach` removes it. macOS 27 warns that `hdiutil create -size … -volname` and `hdiutil attach -nobrowse -mountpoint` are deprecated. They still work there.
+
 The deployment test runs against a temporary install directory, with simulated Launch Services and Spotlight commands. It checks repeated updates, rollback, and protection of unrelated and newer installations.
 
 CI builds with Swift 6.2.4 (Xcode 26.3) and newer. Swift 6.1.2 (Xcode 16.4) fails to compile `WritingSession.swift`. The package declares macOS 14 as its minimum, and no test has run there. The default suite skips the private-device integration check and the optional Vision check. To exercise optical character recognition on generated printed text, run the following on a Mac with Apple Vision available.

@@ -106,6 +106,10 @@ final class DraftStore {
         let manager = FileManager.default
         try manager.createDirectory(
             at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        // A session folder that never received a draft would otherwise stay
+        // behind, one for each attempt on a full disk. A folder that holds
+        // anything is left alone.
+        defer { if active == nil { _ = rmdir(folder.path) } }
         let previous = baseline?.id
         let id = baseline.flatMap { $0.revision == revision ? $0.id : nil } ?? UUID()
         let record = DraftRecord(
