@@ -140,9 +140,10 @@ public enum Storage {
         if flush != nil { flushFolder(of: url) }
     }
 
-    /// ExFAT and FAT volumes have no rename that refuses a name in use. Every
-    /// volume can refuse to create a file under such a name, so reserve the
-    /// name with an empty file and move the finished file onto it. The check
+    /// ExFAT volumes have no rename that refuses a name in use, and on
+    /// macOS 27 neither do FAT volumes. Every volume can refuse to create a
+    /// file under such a name, so reserve the name with an empty file and
+    /// move the finished file onto it. The check
     /// in between leaves alone a file that someone else put there meanwhile.
     /// It cannot close that gap, and on these volumes a file's number is its
     /// place in the folder, so another empty file in that place looks the
