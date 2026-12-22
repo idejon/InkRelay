@@ -5,6 +5,32 @@ import XCTest
 @testable import InkRelay
 @testable import MantaKit
 
+/// What went wrong with a disk image, in the words of the tool that said so.
+struct DiskImageFailure: LocalizedError, CustomStringConvertible {
+    let step: String
+    let report: String
+    /// The tool gave no answer in the time it had, and was stopped.
+    var stalled = false
+
+    /// A device that is in use now is often free a moment later.
+    var busy: Bool { report.range(of: "busy", options: .caseInsensitive) != nil }
+    var description: String { "\(step): \(report)" }
+    var errorDescription: String? { description }
+}
+
+/// A test failed, and its volume was gone by then. The report says so,
+/// because the failure may be the disk image's and not the app's.
+struct LostVolume: LocalizedError, CustomStringConvertible {
+    let first: any Error
+    /// The image was still attached, so only its volume had been unmounted.
+    let attached: Bool
+    var description: String {
+        "The scratch volume was no longer mounted when the test failed, and its image was "
+            + (attached ? "still" : "no longer") + " attached. The test failed with: \(first)"
+    }
+    var errorDescription: String? { description }
+}
+
 /// A small disk image mounted at a temporary folder. It does not appear in
 /// Finder or on the desktop. A test that is stopped early leaves it mounted
 /// until the Mac restarts.
@@ -12,64 +38,168 @@ final class ScratchVolume {
     let mount: URL
     private let folder: URL
     private let image: URL
+    private let megabytes: Int
 
     /// On a Mac that cannot create or mount a disk image the test is skipped.
     /// In CI that is a failure, so these tests cannot quietly stop running.
     init(megabytes: Int = 24, format: String = "APFS") throws {
         let manager = FileManager.default
+        self.megabytes = megabytes
         folder = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         mount = folder.appendingPathComponent("Volume")
         image = folder.appendingPathComponent("Volume.dmg")
         try manager.createDirectory(at: mount, withIntermediateDirectories: true)
         do {
-            try hdiutil([
-                "create", "-size", "\(megabytes)m", "-fs", format, "-volname", "InkRelay", image.path,
-            ])
+            try Self.retrying {
+                // An attempt that failed can leave part of an image.
+                if manager.fileExists(atPath: image.path) { try manager.removeItem(at: image) }
+                try hdiutil([
+                    "create", "-size", "\(megabytes)m", "-fs", format, "-volname", "InkRelay", image.path,
+                ])
+            }
             try attach(readOnly: false)
         } catch {
-            try? manager.removeItem(at: folder)
+            // The image can be attached even though the step failed.
+            eject()
             guard ProcessInfo.processInfo.environment["CI"] == nil else { throw error }
             throw XCTSkip("This Mac could not mount a scratch disk image. \(error.localizedDescription)")
         }
     }
 
-    /// The report goes to a file. A pipe would wait for every helper that
-    /// `hdiutil` leaves running to close it.
-    private func hdiutil(_ arguments: [String]) throws {
-        let log = folder.appendingPathComponent("hdiutil.log")
+    /// Run `step` again after a pause while it fails because a device is in
+    /// use, `attempts` times at most. Any other failure ends it at once.
+    static func retrying(attempts: Int = 4, pause: useconds_t = 1_000_000, _ step: () throws -> Void) throws {
+        for attempt in 1...max(attempts, 1) {
+            do {
+                return try step()
+            } catch let failure as DiskImageFailure where failure.busy && attempt < attempts {
+                usleep(pause)
+            }
+        }
+    }
+
+    /// Run a tool and wait for it, but not for ever: one that gives no answer
+    /// within `limit` seconds is stopped and reported. The tool's own report
+    /// goes to a file, and so does what it prints when `output` is given. A
+    /// pipe would wait for every helper that `hdiutil` leaves running to
+    /// close it. Those helpers are not stopped with it.
+    static func run(
+        _ tool: String, _ arguments: [String], step: String, log: URL, output: URL? = nil,
+        limit: TimeInterval = 60
+    ) throws {
+        var printed = FileHandle.nullDevice
+        if let output {
+            FileManager.default.createFile(atPath: output.path, contents: nil)
+            printed = try FileHandle(forWritingTo: output)
+        }
+        defer { if output != nil { try? printed.close() } }
         FileManager.default.createFile(atPath: log.path, contents: nil)
         let report = try FileHandle(forWritingTo: log)
         defer { try? report.close() }
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        process.executableURL = URL(fileURLWithPath: tool)
         process.arguments = arguments
-        process.standardOutput = FileHandle.nullDevice
+        process.standardOutput = printed
         process.standardError = report
+        let ended = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in ended.signal() }
         try process.run()
-        process.waitUntilExit()
+        guard ended.wait(timeout: .now() + limit) == .success else {
+            // Only the process started here is stopped, and that wait ends too.
+            process.terminate()
+            if ended.wait(timeout: .now() + 2) != .success {
+                kill(process.processIdentifier, SIGKILL)
+                _ = ended.wait(timeout: .now() + 5)
+            }
+            throw DiskImageFailure(step: step, report: "no answer in \(Int(limit)) seconds", stalled: true)
+        }
         guard process.terminationStatus == 0 else {
             let detail = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-            throw NoteError.invalid("hdiutil \(arguments.first ?? ""): " + detail)
+            throw DiskImageFailure(step: step, report: detail.trimmingCharacters(in: .whitespacesAndNewlines))
         }
+    }
+
+    private func hdiutil(_ arguments: [String]) throws {
+        try Self.run(
+            "/usr/bin/hdiutil", arguments, step: "hdiutil " + (arguments.first ?? ""),
+            log: folder.appendingPathComponent("hdiutil.log"))
+    }
+
+    /// Whether the volume is at its mount point, which is then on another
+    /// device than the folder around it. Nil when that cannot be told.
+    var mounted: Bool? {
+        var inside = stat()
+        var outside = stat()
+        guard stat(mount.path, &inside) == 0, stat(folder.path, &outside) == 0 else { return nil }
+        return inside.st_dev != outside.st_dev
+    }
+
+    /// The device the image is attached as. Nil when it is not attached, or
+    /// when that cannot be told. The image is looked up by its own path each
+    /// time, because a device name that was noted earlier may by now belong to
+    /// another image.
+    func attachedDevice() -> String? {
+        let list = folder.appendingPathComponent("hdiutil.plist")
+        do {
+            try Self.run(
+                "/usr/bin/hdiutil", ["info", "-plist"], step: "hdiutil info",
+                log: folder.appendingPathComponent("hdiutil.log"), output: list)
+        } catch {
+            return nil
+        }
+        guard let data = try? Data(contentsOf: list),
+            let all = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+            let images = all["images"] as? [[String: Any]]
+        else { return nil }
+        let own = Self.resolved(image.path)
+        for entry in images {
+            guard let listed = entry["image-path"] as? String, Self.resolved(listed) == own else { continue }
+            let parts = entry["system-entities"] as? [[String: Any]] ?? []
+            // The shortest name is the whole image, and the first of those.
+            return parts.compactMap { $0["dev-entry"] as? String }.min { $0.count < $1.count }
+        }
+        return nil
+    }
+
+    /// `hdiutil` lists an image under `/private/var`, and the temporary folder
+    /// is given as `/var`.
+    private static func resolved(_ path: String) -> String {
+        guard let real = realpath(path, nil) else { return path }
+        defer { Darwin.free(real) }
+        return String(cString: real)
     }
 
     private func attach(readOnly: Bool) throws {
-        try hdiutil(
-            ["attach"] + (readOnly ? ["-readonly"] : [])
-                + ["-nobrowse", "-noautoopen", "-mountpoint", mount.path, image.path])
+        try Self.retrying {
+            try hdiutil(
+                ["attach"] + (readOnly ? ["-readonly"] : [])
+                    + ["-nobrowse", "-noautoopen", "-mountpoint", mount.path, image.path])
+        }
+        guard mounted == true else {
+            throw DiskImageFailure(step: "hdiutil attach", report: "the volume is not at its mount point")
+        }
     }
 
-    /// A volume can be busy for a moment after its last file is closed.
-    private func detach() throws {
-        var failure: Error?
+    /// A volume can be busy for a moment after its last file is closed. One
+    /// that is gone from its mount point can have left its image attached,
+    /// which is then detached by its device. One that is gone altogether
+    /// needs nothing, and `hdiutil` would call that an error. Every attempt's
+    /// report is kept, because the first one names the cause.
+    func detach() throws {
+        var reports: [String] = []
         for _ in 0..<5 {
+            guard let target = mounted == false ? attachedDevice() : mount.path else { return }
             do {
-                try hdiutil(["detach", mount.path, "-force"])
+                try hdiutil(["detach", target, "-force"])
                 return
-            } catch { failure = error }
+            } catch let failure as DiskImageFailure {
+                reports.append(failure.report)
+                if failure.stalled { break }
+            }
             usleep(200_000)
         }
-        throw failure ?? POSIXError(.EBUSY)
+        if mounted == false, attachedDevice() == nil { return }
+        throw DiskImageFailure(step: "hdiutil detach", report: reports.joined(separator: " | "))
     }
 
     /// Mount the same image again, read-only or writable.
@@ -88,19 +218,54 @@ final class ScratchVolume {
     /// Write one file until the volume refuses another 4 KB, with room left
     /// for about `spare` bytes. The refusal is the measure, because a volume
     /// reports more free space than it accepts.
+    ///
+    /// Without the volume, its mount point is a folder on the startup disk,
+    /// and this would fill that disk. So the file must be on another device
+    /// than the folder around the mount point, and the file and the spare
+    /// room together never come to the size of the image.
     @discardableResult
     func fill(leaving spare: Int = 0) throws -> URL {
-        let reserve = mount.appendingPathComponent("Reserve")
-        if spare > 0 { try Data(repeating: 0xA5, count: spare).write(to: reserve) }
         let filler = mount.appendingPathComponent("Filler")
         let descriptor = open(filler.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { close(descriptor) }
+        var placed = stat()
+        var outside = stat()
+        guard fstat(descriptor, &placed) == 0, stat(folder.path, &outside) == 0,
+            placed.st_dev != outside.st_dev
+        else {
+            unlink(filler.path)
+            throw DiskImageFailure(step: "fill", report: "the volume is not mounted, so nothing was written")
+        }
+        let reserve = mount.appendingPathComponent("Reserve")
+        if spare > 0 { try Data(repeating: 0xA5, count: spare).write(to: reserve) }
+        do {
+            try Self.pour(into: descriptor, atMost: (megabytes << 20) - spare)
+        } catch let failure as DiskImageFailure {
+            unlink(filler.path)
+            throw failure
+        }
+        guard fsync(descriptor) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        if spare > 0 { try FileManager.default.removeItem(at: reserve) }
+        return filler
+    }
+
+    /// Write to the file until its volume refuses another 4 KB. A volume
+    /// holds less than its image, so one that has taken `limit` bytes without
+    /// refusing is not that volume, and the writing stops there.
+    static func pour(into descriptor: Int32, atMost limit: Int) throws {
+        var room = limit
         for size in [1 << 20, 1 << 16, 1 << 12] {
             let chunk = [UInt8](repeating: 0xA5, count: size)
             while true {
-                let written = write(descriptor, chunk, size)
-                if written == size { continue }
+                guard room > 0 else {
+                    throw DiskImageFailure(
+                        step: "fill", report: "\(limit) bytes were written and the volume did not refuse")
+                }
+                let count = min(size, room)
+                let written = write(descriptor, chunk, count)
+                if written > 0 { room -= written }
+                if written == count { continue }
                 if written < 0 && errno == EINTR { continue }
                 // A short write is also the volume running out.
                 guard written >= 0 || errno == ENOSPC else {
@@ -109,9 +274,6 @@ final class ScratchVolume {
                 break
             }
         }
-        guard fsync(descriptor) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        if spare > 0 { try FileManager.default.removeItem(at: reserve) }
-        return filler
     }
 
     /// Remove the filler and wait until the volume reports the space again.
@@ -173,11 +335,21 @@ final class VolumeFailureTests: XCTestCase {
         _ test: (_ volume: ScratchVolume, _ local: URL, _ base: Notebook) throws -> Void
     ) throws {
         let volume = try ScratchVolume(megabytes: megabytes, format: format)
-        defer { volume.eject() }
         let local = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try manager.createDirectory(at: local, withIntermediateDirectories: true)
-        defer { try? manager.removeItem(at: local) }
-        try test(volume, local, try Notebook(Fixture.dense(pages: 2)))
+        do {
+            try manager.createDirectory(at: local, withIntermediateDirectories: true)
+            defer { try? manager.removeItem(at: local) }
+            try test(volume, local, try Notebook(Fixture.dense(pages: 2)))
+        } catch {
+            // XCTest reports the error that was thrown last, even one that was
+            // caught. So the volume is ejected first and the test's own error
+            // is thrown after that.
+            let lost = volume.mounted == false && !(error is XCTSkip)
+            let attached = lost && volume.attachedDevice() != nil
+            volume.eject()
+            throw lost ? LostVolume(first: error, attached: attached) : error
+        }
+        volume.eject()
     }
 
     private func store(_ note: Notebook, in folder: URL) throws -> URL {
@@ -614,5 +786,224 @@ final class VolumeFailureTests: XCTestCase {
             XCTAssertEqual(visible(notes), ["Meeting.note"])
             XCTAssertEqual(names(backups).count, 1)
         }
+    }
+
+    // The scratch volume itself.
+
+    func testOnlyADeviceInUseIsTriedAgain() throws {
+        let busy = DiskImageFailure(step: "hdiutil create", report: "hdiutil: create failed - Resource busy")
+        let denied = DiskImageFailure(
+            step: "hdiutil create", report: "hdiutil: create failed - Permission denied")
+        var calls = 0
+        try ScratchVolume.retrying(pause: 0) {
+            calls += 1
+            if calls < 3 { throw busy }
+        }
+        XCTAssertEqual(calls, 3)
+
+        calls = 0
+        XCTAssertThrowsError(
+            try ScratchVolume.retrying(attempts: 4, pause: 0) {
+                calls += 1
+                throw busy
+            }
+        ) { XCTAssertEqual(($0 as? DiskImageFailure)?.busy, true) }
+        XCTAssertEqual(calls, 4)
+
+        calls = 0
+        XCTAssertThrowsError(
+            try ScratchVolume.retrying(pause: 0) {
+                calls += 1
+                throw denied
+            }
+        ) { XCTAssertEqual(($0 as? DiskImageFailure)?.busy, false) }
+        XCTAssertEqual(calls, 1)
+
+        calls = 0
+        XCTAssertThrowsError(
+            try ScratchVolume.retrying(pause: 0) {
+                calls += 1
+                throw POSIXError(.EBUSY)
+            })
+        XCTAssertEqual(calls, 1)
+
+        for attempts in [0, 1] {
+            calls = 0
+            XCTAssertThrowsError(
+                try ScratchVolume.retrying(attempts: attempts, pause: 0) {
+                    calls += 1
+                    throw busy
+                })
+            XCTAssertEqual(calls, 1)
+        }
+    }
+
+    func testAToolThatGivesNoAnswerIsStoppedAndReported() throws {
+        let folder = try folder(UUID().uuidString, in: manager.temporaryDirectory)
+        defer { try? manager.removeItem(at: folder) }
+        let log = folder.appendingPathComponent("log")
+        let number = folder.appendingPathComponent("number")
+
+        // This one does not stop when asked to, so it takes the second signal.
+        let started = Date()
+        XCTAssertThrowsError(
+            try ScratchVolume.run(
+                "/bin/sh", ["-c", "trap '' TERM; echo $$ > \"$0\"; exec /bin/sleep 60", number.path],
+                step: "sleep", log: log, limit: 3)
+        ) {
+            let failure = $0 as? DiskImageFailure
+            XCTAssertEqual(failure?.stalled, true)
+            XCTAssertEqual(failure?.description, "sleep: no answer in 3 seconds")
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 30)
+        let text = try String(contentsOf: number, encoding: .utf8)
+        let process = try XCTUnwrap(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+        var gone = false
+        for _ in 0..<40 where !gone {
+            gone = kill(process, 0) == -1 && errno == ESRCH
+            if !gone { usleep(50_000) }
+        }
+        XCTAssertTrue(gone)
+
+        // This one stops when asked to.
+        XCTAssertThrowsError(
+            try ScratchVolume.run("/bin/sleep", ["60"], step: "sleep", log: log, limit: 1)
+        ) { XCTAssertEqual(($0 as? DiskImageFailure)?.stalled, true) }
+
+        let printed = folder.appendingPathComponent("printed")
+        try ScratchVolume.run("/bin/sh", ["-c", "echo answer"], step: "echo", log: log, output: printed)
+        XCTAssertEqual(try String(contentsOf: printed, encoding: .utf8), "answer\n")
+        XCTAssertThrowsError(
+            try ScratchVolume.run(
+                "/bin/sh", ["-c", "echo 'hdiutil: create failed - Resource busy' >&2; exit 1"],
+                step: "hdiutil create",
+                log: log)
+        ) {
+            let failure = $0 as? DiskImageFailure
+            XCTAssertEqual(failure?.stalled, false)
+            XCTAssertEqual(failure?.busy, true)
+            XCTAssertEqual(failure?.description, "hdiutil create: hdiutil: create failed - Resource busy")
+        }
+    }
+
+    func testFillingStopsAtTheSizeOfTheImage() throws {
+        let folder = try folder(UUID().uuidString, in: manager.temporaryDirectory)
+        defer { try? manager.removeItem(at: folder) }
+        // This file is on the startup disk, which does not refuse.
+        for limit in [3 << 20, (1 << 20) + 5000, 100] {
+            let file = folder.appendingPathComponent("Filler \(limit)")
+            let descriptor = open(file.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+            XCTAssertGreaterThanOrEqual(descriptor, 0)
+            defer { close(descriptor) }
+            XCTAssertThrowsError(try ScratchVolume.pour(into: descriptor, atMost: limit)) {
+                XCTAssertEqual(
+                    ($0 as? DiskImageFailure)?.description,
+                    "fill: \(limit) bytes were written and the volume did not refuse")
+            }
+            XCTAssertEqual(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, limit)
+        }
+    }
+
+    func testAVolumeThatIsAlreadyGoneIsNotFilledAndCanBeMountedAgain() throws {
+        var around: URL?
+        try withVolume { volume, _, _ in
+            around = volume.mount.deletingLastPathComponent()
+            XCTAssertEqual(volume.mounted, true)
+            try volume.detach()
+            XCTAssertEqual(volume.mounted, false)
+
+            // The mount point is now a folder on the startup disk.
+            XCTAssertThrowsError(try volume.fill()) {
+                XCTAssertEqual(
+                    ($0 as? DiskImageFailure)?.description,
+                    "fill: the volume is not mounted, so nothing was written")
+            }
+            XCTAssertEqual(names(volume.mount), [])
+
+            try volume.detach()
+            try volume.remount(readOnly: false)
+            XCTAssertEqual(volume.mounted, true)
+            let filler = try volume.fill()
+            XCTAssertGreaterThan(try filler.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0, 1 << 20)
+            try volume.detach()
+        }
+        XCTAssertFalse(manager.fileExists(atPath: try XCTUnwrap(around).path))
+    }
+
+    func testAFailedTestReportsItsOwnErrorAndWhetherTheVolumeWasGone() throws {
+        struct Marker: Error {}
+        var around: [URL] = []
+        do {
+            try withVolume { volume, _, _ in
+                around.append(volume.mount.deletingLastPathComponent())
+                throw Marker()
+            }
+            XCTFail("The error did not leave the test.")
+        } catch is Marker {}
+        do {
+            try withVolume { volume, _, _ in
+                around.append(volume.mount.deletingLastPathComponent())
+                try volume.detach()
+                throw Marker()
+            }
+            XCTFail("The error did not leave the test.")
+        } catch let lost as LostVolume {
+            XCTAssertTrue(lost.first is Marker)
+            XCTAssertFalse(lost.attached)
+            XCTAssertTrue(lost.description.hasPrefix("The scratch volume was no longer mounted"))
+        }
+        var skipped = false
+        do {
+            try withVolume { volume, _, _ in
+                around.append(volume.mount.deletingLastPathComponent())
+                try volume.detach()
+                skipped = true
+                throw XCTSkip("A skip is not a lost volume.")
+            }
+            XCTFail("The skip did not leave the test.")
+        } catch is XCTSkip {
+            // A Mac that cannot mount an image skips here too, before the body.
+            guard skipped else { throw XCTSkip("This Mac could not mount a scratch disk image.") }
+        }
+        XCTAssertEqual(around.count, 3)
+        for folder in around { XCTAssertFalse(manager.fileExists(atPath: folder.path)) }
+    }
+
+    func testAnImageLeftAttachedWithoutItsVolumeIsDetached() throws {
+        struct Marker: Error {}
+        var around: URL?
+        do {
+            try withVolume { volume, _, _ in
+                around = volume.mount.deletingLastPathComponent()
+                XCTAssertNotNil(volume.attachedDevice())
+
+                // Unmount the volume and leave its image attached.
+                XCTAssertEqual(unmount(volume.mount.path, MNT_FORCE), 0)
+                XCTAssertEqual(volume.mounted, false)
+                XCTAssertNotNil(volume.attachedDevice())
+                try volume.remount(readOnly: true)
+                XCTAssertEqual(volume.mounted, true)
+                XCTAssertThrowsError(
+                    try Data("x".utf8).write(to: volume.mount.appendingPathComponent("Written")))
+
+                XCTAssertEqual(unmount(volume.mount.path, MNT_FORCE), 0)
+                throw Marker()
+            }
+            XCTFail("The error did not leave the test.")
+        } catch let lost as LostVolume {
+            XCTAssertTrue(lost.first is Marker)
+            XCTAssertTrue(lost.attached)
+        }
+        let folder = try XCTUnwrap(around)
+        XCTAssertFalse(manager.fileExists(atPath: folder.path))
+
+        // The image is named by its folder in the list of attached images.
+        let scratch = try self.folder(UUID().uuidString, in: manager.temporaryDirectory)
+        defer { try? manager.removeItem(at: scratch) }
+        let list = scratch.appendingPathComponent("list")
+        try ScratchVolume.run(
+            "/usr/bin/hdiutil", ["info"], step: "hdiutil info", log: scratch.appendingPathComponent("log"),
+            output: list)
+        XCTAssertFalse(try String(contentsOf: list, encoding: .utf8).contains(folder.lastPathComponent))
     }
 }
