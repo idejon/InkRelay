@@ -1,119 +1,76 @@
+# DIAGNOSTIC BRANCH. Not for main, never to be merged.
+#
+# The disk-image tests sometimes fail on the Intel runner, and a test with a
+# full scratch volume then takes about 25 seconds longer than usual. This
+# runs only that runner, three times side by side: the whole suite once, as
+# in the runs that failed, and then the disk-image tests six times over, with
+# INKRELAY_DIAG set so each step on a scratch volume reports what it saw.
 name: macOS
 on:
   push:
-  pull_request:
 permissions:
   contents: read
 concurrency:
   group: macos-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  verify:
-    runs-on: macos-26
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check for private notebook files
-        run: |
-          if git ls-files | grep -Ei '\.note($|\.)'; then
-            echo "Use synthetic fixtures generated during tests."
-            exit 1
-          fi
-      - name: Show toolchain
-        run: swift --version
-      - name: Check formatting
-        run: xcrun swift-format lint --strict --recursive Package.swift Sources Tests scripts
-      - name: Run tests
-        run: swift test -c release
-      - name: Exercise Apple Vision when available
-        run: INKRELAY_VISION=1 swift test -c release --filter testLocalVisionRecognition
-      - name: Exercise large notebook saves and recovery
-        run: INKRELAY_BENCHMARK=1 swift test -c release --filter testLargeNotebook
-      - name: Verify clean and repeat packaging
-        run: |
-          ./scripts/build-app.sh
-          ./scripts/build-app.sh
-      - name: Exercise repeated installs and cleanup in isolation
-        run: ./scripts/test-deploy.sh
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - name: Install independent verifier
-        run: |
-          python3 -m pip install numpy==2.2.6
-          git init "$RUNNER_TEMP/supernote-editor"
-          git -C "$RUNNER_TEMP/supernote-editor" fetch --depth 1 https://github.com/troussos/supernote-editor.git 56fbfaf0b04f0fb84dbb117f311fc1eeea034762
-          git -C "$RUNNER_TEMP/supernote-editor" checkout --detach FETCH_HEAD
-      - name: Verify synthetic notebook with snformat
-        run: SNFORMAT_ROOT="$RUNNER_TEMP/supernote-editor" ./scripts/verify-interop.sh
-
-      - name: Archive the verified Mac app
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          codesign --verify --strict .build/InkRelay.app
-          ditto -c -k --keepParent --norsrc --noextattr .build/InkRelay.app InkRelay.zip
-          unzip -tq InkRelay.zip
-      - name: Upload Mac build
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: InkRelay-macOS
-          path: InkRelay.zip
-          if-no-files-found: error
-          retention-days: 14
-
-  sanitize:
-    name: sanitize (${{ matrix.sanitizer }})
-    runs-on: macos-26
-    timeout-minutes: 30
+  diagnose:
+    name: diagnose (${{ matrix.shard }})
+    runs-on: macos-26-intel
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        sanitizer: [address, thread]
+        shard: [1, 2, 3]
+    env:
+      INKRELAY_DIAG: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # An unoptimized build with the address sanitizer did not finish in 18 minutes.
-      # The thread sanitizer is the slow one, so it reads fewer damaged files.
-      - name: Run tests with the ${{ matrix.sanitizer }} sanitizer
-        env:
-          INKRELAY_MUTATIONS: ${{ matrix.sanitizer == 'thread' && '100' || '400' }}
-        run: swift test -c release --sanitize=${{ matrix.sanitizer }}
-
-  compatibility:
-    name: test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26-intel]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # The image's default Xcode 16.4 has Swift 6.1, which does not compile the app.
-      - name: Select the newest Xcode 26
-        if: matrix.os == 'macos-15'
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
-      - name: Show toolchain
+      - name: Show toolchain and disks
         run: |
           sw_vers
           uname -m
           xcode-select -p
           swift --version
-      - name: Run tests
-        run: swift test -c release
-
-  scripts:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check shell scripts
-        run: shellcheck scripts/*.sh scripts/*.command
+          df -h /
+          mount
+          if sudo -n true; then echo "sudo without a password: yes"; else echo "sudo without a password: no"; fi
+          mdutil -s / || true
+          DevToolsSecurity -status || true
+      - name: Run all tests once, as the runs that failed did
+        timeout-minutes: 20
+        run: |
+          echo "FULL RUN started $(date -u +%H:%M:%S)"
+          if swift test -c release; then
+            echo "FULL RUN passed"
+          else
+            echo "FULL RUN FAILED"
+            echo "full run" >> "$RUNNER_TEMP/failed"
+          fi
+      - name: Repeat the disk-image tests
+        timeout-minutes: 35
+        run: |
+          for round in 1 2 3 4 5 6; do
+            echo "ROUND $round started $(date -u +%H:%M:%S)"
+            if swift test -c release --filter VolumeFailureTests; then
+              echo "ROUND $round passed"
+            else
+              echo "ROUND $round FAILED"
+              echo "round $round" >> "$RUNNER_TEMP/failed"
+            fi
+          done
+          if [ -e "$RUNNER_TEMP/failed" ]; then
+            echo "Failed:"
+            cat "$RUNNER_TEMP/failed"
+            exit 1
+          fi
+          echo "Nothing failed."
+      - name: What is left at the end
+        if: always()
+        timeout-minutes: 5
+        run: |
+          mount
+          df -h
+          hdiutil info | grep -E "image-path|/dev/disk" || true

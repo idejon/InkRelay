@@ -5,6 +5,210 @@ import XCTest
 @testable import InkRelay
 @testable import MantaKit
 
+/// DIAGNOSTICS FOR THE INTEL RUNNER. This branch is not for `main`.
+///
+/// With `INKRELAY_DIAG` set, each step on a scratch volume says how long it
+/// took. A step that fails, or one that runs for a long time, also says what
+/// the system had to say about the volume at that moment.
+enum Diag {
+    static let on = ProcessInfo.processInfo.environment["INKRELAY_DIAG"] != nil
+    /// `sudo` and `sample` are used on a runner only. On a Mac with a person
+    /// at it they could ask for a password or put up a dialog.
+    static let runner = on && ProcessInfo.processInfo.environment["CI"] != nil
+    private static let lock = NSLock()
+
+    /// The daemons that deal with a volume. Two of them write tens of
+    /// thousands of lines a minute while volumes come and go.
+    static let daemons =
+        "(process == \"kernel\") OR (process == \"diskarbitrationd\") OR (process == \"deleted\")"
+        + " OR (process BEGINSWITH \"mds\") OR (process == \"fseventsd\") OR (process == \"hdiutil\")"
+        + " OR (process BEGINSWITH \"diskimages\") OR (process == \"diskmanagementd\")"
+        + " OR (process == \"revisiond\") OR (process == \"apfsd\") OR (process == \"fsck_apfs\")"
+    static let trouble = [
+        "dissent", "busy", "blocked", "refus", "fail", "error", "denied", "no space", "enospc", "timed out",
+        "timeout", "low disk", "out of space", "apfs",
+    ]
+
+    private static func stamp() -> String {
+        var now = timeval()
+        gettimeofday(&now, nil)
+        var seconds = now.tv_sec
+        var parts = tm()
+        gmtime_r(&seconds, &parts)
+        return String(
+            format: "%02d:%02d:%02d.%03d", Int(parts.tm_hour), Int(parts.tm_min), Int(parts.tm_sec),
+            Int(now.tv_usec) / 1000)
+    }
+
+    static func since(_ began: Date) -> String { String(format: "%.3f s", Date().timeIntervalSince(began)) }
+
+    /// To standard error, where XCTest writes, so the lines are in order.
+    static func say(_ text: String) {
+        guard on else { return }
+        let time = stamp()
+        let block = text.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { "DIAG \(time) \($0)\n" }.joined()
+        lock.lock()
+        FileHandle.standardError.write(Data(block.utf8))
+        lock.unlock()
+    }
+
+    static func timed<T>(_ name: String, _ work: () throws -> T) rethrows -> T {
+        guard on else { return try work() }
+        let began = Date()
+        do {
+            let value = try work()
+            say("\(name): done in \(since(began))")
+            return value
+        } catch {
+            say("\(name): FAILED in \(since(began)): \(error)")
+            throw error
+        }
+    }
+
+    /// Run a tool with a time limit. Its lines, and how the run went.
+    static func capture(
+        _ title: String, _ tool: String, _ arguments: [String], sudo: Bool = false, limit: TimeInterval = 40
+    ) -> (lines: [String], note: String) {
+        let id = UUID().uuidString
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("diag-\(id).out")
+        let err = FileManager.default.temporaryDirectory.appendingPathComponent("diag-\(id).err")
+        defer {
+            try? FileManager.default.removeItem(at: out)
+            try? FileManager.default.removeItem(at: err)
+        }
+        let began = Date()
+        var result = "ok"
+        do {
+            if sudo && runner {
+                try ScratchVolume.run(
+                    "/usr/bin/sudo", ["-n", tool] + arguments, step: title, log: err, output: out,
+                    limit: limit)
+            } else {
+                try ScratchVolume.run(tool, arguments, step: title, log: err, output: out, limit: limit)
+            }
+        } catch {
+            result = String("\(error)".prefix(300))
+        }
+        let text = String(decoding: (try? Data(contentsOf: out)) ?? Data(), as: UTF8.self)
+        let lines = text.split(separator: "\n").map(String.init)
+        return (lines, "\(since(began)), \(result), \(lines.count) lines")
+    }
+
+    /// Say what a tool printed: its last lines when there are many, and
+    /// only those with one of `holding` in them when given.
+    static func show(
+        _ title: String, _ tool: String, _ arguments: [String], sudo: Bool = false, last: Int = 80,
+        holding: [String] = [], limit: TimeInterval = 40
+    ) {
+        guard on else { return }
+        let (lines, note) = capture(title, tool, arguments, sudo: sudo, limit: limit)
+        say("---- \(title): \(note)\n" + keep(lines, holding: holding, last: last))
+    }
+
+    private static func keep(_ lines: [String], holding: [String], last: Int) -> String {
+        var kept = lines
+        if !holding.isEmpty {
+            kept = lines.filter { line in
+                let lower = line.lowercased()
+                return holding.contains { lower.contains($0.lowercased()) }
+            }
+        }
+        return "(\(kept.count) lines, the last \(min(kept.count, last)) shown)\n"
+            + kept.suffix(last).map { String($0.prefix(400)) }.joined(separator: "\n")
+    }
+
+    /// What the system says about the volume now.
+    static func snapshot(_ why: String, mount: String?) {
+        guard on else { return }
+        say("==== snapshot: \(why)")
+        show("mount", "/sbin/mount", [], last: 40)
+        var folder: String?
+        if let mount {
+            show("df", "/bin/df", ["-k", mount])
+            // Every open file, kept where its path is on the scratch volume.
+            folder = URL(fileURLWithPath: mount).deletingLastPathComponent().lastPathComponent
+            show(
+                "open files on the volume", "/usr/sbin/lsof", ["-w", "-n", "-P"], sudo: true,
+                holding: [folder ?? mount])
+        }
+        show("hdiutil info", "/usr/bin/hdiutil", ["info"], last: 60)
+        let (log, note) = capture(
+            "system log", "/usr/bin/log",
+            ["show", "--last", "75s", "--info", "--style", "compact", "--predicate", daemons], sudo: true,
+            limit: 90)
+        // 2026-12-22 17:01:23.799 Df deleted[1234:5678] ...
+        var writers: [String: Int] = [:]
+        for line in log {
+            let words = line.split(separator: " ", maxSplits: 4)
+            guard words.count > 3 else { continue }
+            writers[String(words[3].prefix { $0 != "[" }), default: 0] += 1
+        }
+        let most = writers.sorted { $0.value > $1.value }.prefix(12).map { "\($0.value) \($0.key)" }
+        say("---- system log, last 75 s: \(note)\nlines by process: " + most.joined(separator: ", "))
+        say(
+            "---- system log, the kernel\n"
+                + keep(log.filter { $0.contains(" kernel[") }, holding: trouble, last: 80))
+        say(
+            "---- system log, lines about trouble or about this volume\n"
+                + keep(
+                    log.filter { !$0.contains(" kernel[") }, holding: trouble + [folder ?? "InkRelay"],
+                    last: 160))
+        say("==== end of snapshot: \(why)")
+    }
+
+    /// Where each thread of this process is.
+    static func stacks() {
+        guard runner else { return }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "diag-\(UUID().uuidString).sample")
+        defer { try? FileManager.default.removeItem(at: file) }
+        show(
+            "sample", "/usr/bin/sample", ["\(getpid())", "1", "-file", file.path], sudo: true, last: 5,
+            limit: 45)
+        let text = String(decoding: (try? Data(contentsOf: file)) ?? Data(), as: UTF8.self)
+        let lines = text.split(separator: "\n").map { String($0.prefix(300)) }
+        let from = lines.firstIndex { $0.hasPrefix("Call graph:") } ?? 0
+        say(
+            "---- call graph, first 170 lines of \(lines.count - from)\n"
+                + lines[from...].prefix(170).joined(separator: "\n"))
+    }
+
+    /// Says so when a step is still running after `after` seconds, with the
+    /// stacks and a snapshot, and again every ten seconds, three times at most.
+    final class Watch: @unchecked Sendable {
+        private let done = DispatchSemaphore(value: 0)
+        private let finished = DispatchSemaphore(value: 0)
+        private let watching: Bool
+
+        init(_ name: String, mount: String?, after: Int = 6) {
+            watching = Diag.on
+            guard watching else { return }
+            let done = self.done
+            let finished = self.finished
+            DispatchQueue.global().async {
+                defer { finished.signal() }
+                var waited = after
+                for round in 1...3 {
+                    if done.wait(timeout: .now() + .seconds(round == 1 ? after : 10)) == .success { return }
+                    Diag.say("**** STALL: \(name) is still running after \(waited) s")
+                    Diag.stacks()
+                    if round != 2 { Diag.snapshot("\(name), \(waited) s", mount: mount) }
+                    waited += 10
+                }
+                done.wait()
+            }
+        }
+
+        /// Waits for a report that is being written, so the lines stay in order.
+        func end() {
+            guard watching else { return }
+            done.signal()
+            finished.wait()
+        }
+    }
+}
+
 /// What went wrong with a disk image, in the words of the tool that said so.
 struct DiskImageFailure: LocalizedError, CustomStringConvertible {
     let step: String
@@ -120,9 +324,11 @@ final class ScratchVolume {
     }
 
     private func hdiutil(_ arguments: [String]) throws {
-        try Self.run(
-            "/usr/bin/hdiutil", arguments, step: "hdiutil " + (arguments.first ?? ""),
-            log: folder.appendingPathComponent("hdiutil.log"))
+        try Diag.timed("hdiutil " + arguments.prefix(2).joined(separator: " ")) {
+            try Self.run(
+                "/usr/bin/hdiutil", arguments, step: "hdiutil " + (arguments.first ?? ""),
+                log: folder.appendingPathComponent("hdiutil.log"))
+        }
     }
 
     /// Whether the volume is at its mount point, which is then on another
@@ -141,9 +347,11 @@ final class ScratchVolume {
     func attachedDevice() -> String? {
         let list = folder.appendingPathComponent("hdiutil.plist")
         do {
-            try Self.run(
-                "/usr/bin/hdiutil", ["info", "-plist"], step: "hdiutil info",
-                log: folder.appendingPathComponent("hdiutil.log"), output: list)
+            try Diag.timed("hdiutil info -plist") {
+                try Self.run(
+                    "/usr/bin/hdiutil", ["info", "-plist"], step: "hdiutil info",
+                    log: folder.appendingPathComponent("hdiutil.log"), output: list)
+            }
         } catch {
             return nil
         }
@@ -194,6 +402,9 @@ final class ScratchVolume {
                 return
             } catch let failure as DiskImageFailure {
                 reports.append(failure.report)
+                if reports.count == 1 {
+                    Diag.snapshot("detach of \(target) refused: \(failure.report)", mount: mount.path)
+                }
                 if failure.stalled { break }
             }
             usleep(200_000)
@@ -226,8 +437,15 @@ final class ScratchVolume {
     @discardableResult
     func fill(leaving spare: Int = 0) throws -> URL {
         let filler = mount.appendingPathComponent("Filler")
+        let began = Date()
+        Diag.say("fill: leaving \(spare), \(space)")
         let descriptor = open(filler.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
-        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        guard descriptor >= 0 else {
+            let reason = errno
+            Diag.say("fill: open REFUSED, errno \(reason) \(String(cString: strerror(reason))), \(space)")
+            Diag.snapshot("fill: open refused", mount: mount.path)
+            throw POSIXError(POSIXErrorCode(rawValue: reason) ?? .EIO)
+        }
         defer { close(descriptor) }
         var placed = stat()
         var outside = stat()
@@ -238,16 +456,64 @@ final class ScratchVolume {
             throw DiskImageFailure(step: "fill", report: "the volume is not mounted, so nothing was written")
         }
         let reserve = mount.appendingPathComponent("Reserve")
-        if spare > 0 { try Data(repeating: 0xA5, count: spare).write(to: reserve) }
+        if spare > 0 {
+            try Diag.timed("fill: reserve of \(spare)") {
+                try Data(repeating: 0xA5, count: spare).write(to: reserve)
+            }
+        }
         do {
-            try Self.pour(into: descriptor, atMost: (megabytes << 20) - spare)
+            try Diag.timed("fill: pour") {
+                try Self.pour(into: descriptor, atMost: (megabytes << 20) - spare)
+            }
         } catch let failure as DiskImageFailure {
             unlink(filler.path)
             throw failure
         }
-        guard fsync(descriptor) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        if spare > 0 { try FileManager.default.removeItem(at: reserve) }
+        Diag.say("fill: poured, \(space)")
+        let syncing = Date()
+        let synced = fsync(descriptor) == 0 ? 0 : errno
+        Diag.say("fill: fsync errno \(synced) in \(Diag.since(syncing)), \(space)")
+        guard synced == 0 else {
+            if Diag.on { lookInto(refused: synced, descriptor: descriptor) }
+            throw POSIXError(POSIXErrorCode(rawValue: synced) ?? .EIO)
+        }
+        if spare > 0 {
+            try Diag.timed("fill: remove reserve") { try FileManager.default.removeItem(at: reserve) }
+        }
+        Diag.say("fill: done in \(Diag.since(began)), \(space)")
         return filler
+    }
+
+    /// What the volume says it has, in bytes.
+    var space: String {
+        var info = statfs()
+        guard statfs(mount.path, &info) == 0 else { return "statfs errno \(errno)" }
+        let block = Int(info.f_bsize)
+        return "available \(Int(info.f_bavail) * block), free \(Int(info.f_bfree) * block), "
+            + "size \(Int(info.f_blocks) * block)"
+    }
+
+    /// The volume refused to write out the filler. Does it do so a moment
+    /// later, or once the file is a little smaller?
+    private func lookInto(refused reason: Int32, descriptor: Int32) {
+        Diag.say("fill: fsync REFUSED, errno \(reason) \(String(cString: strerror(reason)))")
+        Diag.snapshot("fill: fsync refused", mount: mount.path)
+        for attempt in 1...6 {
+            sleep(1)
+            let again = fsync(descriptor) == 0 ? 0 : errno
+            Diag.say("fill: fsync again after \(attempt) s: errno \(again), \(space)")
+            if again == 0 { return }
+        }
+        let full = fcntl(descriptor, F_FULLFSYNC) == 0 ? 0 : errno
+        Diag.say("fill: F_FULLFSYNC errno \(full)")
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { return }
+        for step in 1...4 {
+            let cut = ftruncate(descriptor, info.st_size - off_t(step * 262_144)) == 0 ? 0 : errno
+            let again = fsync(descriptor) == 0 ? 0 : errno
+            Diag.say("fill: \(step * 256) KB shorter: ftruncate errno \(cut), fsync errno \(again), \(space)")
+            if again == 0 { return }
+        }
     }
 
     /// Write to the file until its volume refuses another 4 KB. A volume
@@ -264,12 +530,16 @@ final class ScratchVolume {
                 }
                 let count = min(size, room)
                 let written = write(descriptor, chunk, count)
+                let reason = written < 0 ? errno : 0
                 if written > 0 { room -= written }
                 if written == count { continue }
-                if written < 0 && errno == EINTR { continue }
+                if written < 0 && reason == EINTR { continue }
+                Diag.say(
+                    "pour: \(size)-byte chunks ended at \(limit - room) bytes: wrote \(written), errno \(reason)"
+                )
                 // A short write is also the volume running out.
-                guard written >= 0 || errno == ENOSPC else {
-                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                guard written >= 0 || reason == ENOSPC else {
+                    throw POSIXError(POSIXErrorCode(rawValue: reason) ?? .EIO)
                 }
                 break
             }
@@ -290,6 +560,22 @@ final class ScratchVolume {
             try FileManager.default.removeItem(at: folder)
         } catch {
             print("Scratch volume left at \(folder.path): \(error.localizedDescription)")
+            guard Diag.on else { return }
+            Diag.say("eject: gave up: \(error)")
+            Diag.snapshot("eject gave up", mount: mount.path)
+            var waited = 0
+            for pause in [5, 10, 20, 30] {
+                sleep(UInt32(pause))
+                waited += pause
+                do {
+                    try detach()
+                    Diag.say("eject: detached \(waited) s after giving up")
+                    try? FileManager.default.removeItem(at: folder)
+                    return
+                } catch {
+                    Diag.say("eject: still refused \(waited) s after giving up: \(error)")
+                }
+            }
         }
     }
 }
@@ -331,25 +617,46 @@ final class VolumeFailureTests: XCTestCase {
     /// A scratch volume, a folder on the startup volume and a notebook of
     /// about 0.85 MB.
     private func withVolume(
-        megabytes: Int = 24, format: String = "APFS",
+        megabytes: Int = 24, format: String = "APFS", function: String = #function,
         _ test: (_ volume: ScratchVolume, _ local: URL, _ base: Notebook) throws -> Void
     ) throws {
-        let volume = try ScratchVolume(megabytes: megabytes, format: format)
+        Diag.say("==== \(function): \(megabytes) MB \(format)")
+        let creating = Diag.Watch("\(function): create and attach", mount: nil, after: 12)
+        let volume: ScratchVolume
+        do {
+            volume = try Diag.timed("create and attach") {
+                try ScratchVolume(megabytes: megabytes, format: format)
+            }
+            creating.end()
+        } catch {
+            creating.end()
+            throw error
+        }
+        Diag.say("volume at \(volume.mount.path), \(volume.space)")
         let local = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         do {
             try manager.createDirectory(at: local, withIntermediateDirectories: true)
             defer { try? manager.removeItem(at: local) }
-            try test(volume, local, try Notebook(Fixture.dense(pages: 2)))
+            let running = Diag.Watch("\(function): test body", mount: volume.mount.path)
+            defer { running.end() }
+            try Diag.timed("test body") { try test(volume, local, try Notebook(Fixture.dense(pages: 2))) }
         } catch {
             // XCTest reports the error that was thrown last, even one that was
             // caught. So the volume is ejected first and the test's own error
             // is thrown after that.
+            Diag.say(
+                "test body threw \(error); mounted \(String(describing: volume.mounted)), \(volume.space)")
             let lost = volume.mounted == false && !(error is XCTSkip)
             let attached = lost && volume.attachedDevice() != nil
-            volume.eject()
+            let ejecting = Diag.Watch("\(function): eject after a failure", mount: volume.mount.path)
+            Diag.timed("eject") { volume.eject() }
+            ejecting.end()
             throw lost ? LostVolume(first: error, attached: attached) : error
         }
-        volume.eject()
+        Diag.say("before eject: \(volume.space)")
+        let ejecting = Diag.Watch("\(function): eject", mount: volume.mount.path)
+        Diag.timed("eject") { volume.eject() }
+        ejecting.end()
     }
 
     private func store(_ note: Notebook, in folder: URL) throws -> URL {
