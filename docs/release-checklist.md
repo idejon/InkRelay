@@ -58,7 +58,7 @@ Repeat the following on the release candidate. Wait for sync to finish after eac
 - [x] Compare across 256 KiB boundaries, reject symlinks and length mismatches, and confirm failed or truncated writes leave no incomplete notebook.
 - [x] Exercise 12 checkpoints and autosaves on page 50 of a 100-page synthetic notebook. Restore a backup separately and compare the source bytes.
 - [x] Fail five saves into a read-only folder and interrupt one replacement write. Confirm that no backup or staging file remains. Keep the backup when the file changes or disappears during the save.
-- [x] Fill an APFS volume and mount one read-only, each on a scratch disk image. Refuse the save, keep the notebook's bytes, leave no backup or staging file, and save once there is room. Keep the typing in the editor and offer it as a recovery draft. Save a notebook on an ExFAT volume with its backup on the startup disk, and refuse a new file there without leaving one. Remove the empty recovery folder that a failed first checkpoint leaves. These tests are skipped on a Mac that cannot mount a disk image. In CI that is a failure.
+- [x] Fill an APFS volume and mount one read-only, each on a scratch disk image. Refuse the save, keep the notebook's bytes, leave no backup or staging file, and save once there is room. Keep the typing in the editor and offer it as a recovery draft. Save a notebook on an ExFAT volume with its backup on the startup disk. Write a new notebook on ExFAT and FAT32 volumes, and refuse a name that is in use there. Remove the empty recovery folder that a failed first checkpoint leaves. These tests are skipped on a Mac that cannot mount a disk image. In CI that is a failure.
 - [x] Insert a line break before an item’s text. Insert and remove numbered items, reverse one insertion with a single undo, and restore a marker after deleting part of it. Leave hand-numbered, zero-padded, nested and neighboring lists as written.
 - [x] Check that the discard and flattened-save questions give their action no key equivalent and that canceling keeps the draft and its recovery copy. Hold autosave while a discard or page deletion question is open, including a second question above the first. These tests answer the question in code. No key is pressed in a real dialog.
 - [x] Record the order of a save: the backup handed to its drive, every byte of the replacement written, then the flush, then the rename. Fail the hand-off or the flush and confirm the original stays with no copies. Report a drive error without falling back to `fsync`. Power loss is not simulated.
@@ -121,7 +121,7 @@ The local template test changed backgrounds on a three-page Manta sample, insert
 
 ## Full and read-only volumes
 
-On December 21, 2026, thirteen tests ran the save code of 0.6.5 against scratch disk images on macOS 27.3: a 24 MB APFS volume and a 40 MB ExFAT volume, mounted where Finder does not show them. The notebook was a synthetic one of 0.85 MB. Nothing ran in the app's window.
+On December 21, 2026, thirteen tests ran the save code of 0.6.5 against scratch disk images on macOS 27.3: a 24 MB APFS volume and a 40 MB ExFAT volume, mounted where Finder does not show them. The notebook was a synthetic one of 0.85 MB. Nothing ran in the app's window. The results below are from that run, except where 0.6.6 is named. Those are from December 22, 2026, when the tests for a new file were rewritten and a 40 MB FAT32 volume was added.
 
 | Situation | Result |
 | --- | --- |
@@ -132,7 +132,7 @@ On December 21, 2026, thirteen tests ran the save code of 0.6.5 against scratch 
 | Notebook on a read-only APFS volume | Three saves in a row were refused. Each wrote its backup on the startup disk and removed it again. The notebook kept its bytes. An export to the startup disk succeeded. |
 | Backups on a read-only volume | The backup copy was refused. Nothing was written beside the notebook. |
 | Notebook on an ExFAT volume, backups on the startup disk | Two saves in a row succeeded, each with its backup. |
-| New file on an ExFAT volume | Refused, with nothing left behind. See the first finding below. |
+| New file on an ExFAT volume | Refused by 0.6.5, with nothing left behind. Written by 0.6.6. See the first finding below. |
 
 Five of the tests went through the app's workspace, which is the code behind the window:
 
@@ -140,15 +140,17 @@ Five of the tests went through the app's workspace, which is the code behind the
 - With only the notebook's volume full, a second workspace on the same folders was offered the typing as a recovery draft.
 - With only the recovery drafts on a full volume, the status reported that recovery was unavailable and the save still succeeded.
 - On a read-only volume the status read “Unsaved • The operation couldn’t be completed. Read-only file system”. Exporting wrote the typing to a separate notebook with a new ID on the startup disk.
-- The first save of a new meeting onto an ExFAT volume was refused with “The operation couldn’t be completed. Operation not supported”. The meeting stayed open and unsaved, and saving it to the startup disk then succeeded.
+- In 0.6.5 the first save of a new meeting onto an ExFAT volume was refused with “The operation couldn’t be completed. Operation not supported”. The meeting stayed open and unsaved, and saving it to the startup disk then succeeded. In 0.6.6 that first save succeeds. The next autosave replaced the file and kept its backup on the startup disk.
 
 The tests check the outcomes. They do not check the wording, which is what this Mac showed in English.
 
-**Found, not fixed.** A new notebook cannot take its name on an ExFAT volume. InkRelay gives a new file its name with a rename that refuses a name already in use, and the volume answers that it does not support that. **Export Copy**, the first save of a new meeting and a backup folder on such a volume fail and leave no file behind. A notebook that is already on the volume saves normally, because its backup goes to the startup disk and the replacement uses an ordinary rename. FAT16 and FAT32 volumes refused a new file the same way in a run by hand and have no test.
+**Found in 0.6.5 and fixed in 0.6.6.** A new notebook could not take its name on an ExFAT volume. InkRelay gives a new file its name with a rename that refuses a name already in use, and the volume answers that it does not support that. **Export Copy**, the first save of a new meeting and a backup folder on such a volume failed and left no file behind. A notebook that was already on the volume saved normally, because its backup goes to the startup disk and the replacement uses an ordinary rename. FAT16 and FAT32 volumes refused a new file the same way in a run by hand.
+
+From 0.6.6, on a volume that gives that answer, InkRelay reserves the name by creating an empty file, which the volume refuses when the name is in use, and then moves the finished notebook onto it. On 40 MB ExFAT and FAT32 disk images, an export took a free name, a second export to that name was refused and left the first file as it was, a save kept its backup on the volume, and a new meeting was saved and then autosaved. For a moment the name is held by an empty file, which is the one case where something other than a complete notebook appears under a notebook name. If InkRelay stops in that moment, the empty file is left there. FAT16 has no test.
 
 **Found and fixed in 0.6.5.** Each recovery checkpoint that failed before its first draft was stored left an empty session folder behind. Three failed checkpoints on a full volume left three. The folder is now removed when the checkpoint fails. Earlier versions removed such a folder only at a later launch, once it was a day old.
 
-Not covered: the app's window, macOS versions other than 27.3, autosave through the workspace on an ExFAT volume, a volume that fills, turns read-only or is removed while a notebook is open, backup previews and restored copies with a large notebook, a network volume, an SD card or USB drive in place of a disk image, and sudden power loss.
+Not covered: the app's window, macOS versions other than 27.3, a FAT16 volume, a volume that fills, turns read-only or is removed while a notebook is open, backup previews and restored copies with a large notebook, a network volume, an SD card or USB drive in place of a disk image, and sudden power loss.
 
 ## Protect the user's work
 

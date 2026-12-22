@@ -110,13 +110,70 @@ public enum Storage {
     package static func writeNew(
         _ note: Notebook, to url: URL, flush: ((Int32) throws -> Void)? = nil
     ) throws {
+        try writeNew(
+            note, to: url, flush: flush,
+            rename: { renamex_np($0, $1, UInt32(RENAME_EXCL)) == 0 ? 0 : errno })
+    }
+
+    /// `rename` gives the finished file its name without replacing a file
+    /// that is already there, and returns zero or the reason it could not.
+    /// Only a volume that answers that it has no such rename takes the other
+    /// route, where `claimed` runs once the name is reserved and `move` then
+    /// renames onto it. Any other answer fails as it did before.
+    static func writeNew(
+        _ note: Notebook, to url: URL, flush: ((Int32) throws -> Void)? = nil,
+        rename: (String, String) -> Int32, claimed: () -> Void = {},
+        move: (String, String) -> Int32 = { Darwin.rename($0, $1) == 0 ? 0 : errno }
+    ) throws {
         let staged = try stage(note, nextTo: url, flush: flush)
-        guard renamex_np(staged.path, url.path, UInt32(RENAME_EXCL)) == 0 else {
-            let error = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        do {
+            let reason = rename(staged.path, url.path)
+            if reason == ENOTSUP {
+                try claim(url, for: staged, claimed: claimed, move: move)
+            } else if reason != 0 {
+                throw POSIXError(POSIXErrorCode(rawValue: reason) ?? .EIO)
+            }
+        } catch {
             unlink(staged.path)
             throw error
         }
         if flush != nil { flushFolder(of: url) }
+    }
+
+    /// ExFAT and FAT volumes have no rename that refuses a name in use. Every
+    /// volume can refuse to create a file under such a name, so reserve the
+    /// name with an empty file and move the finished file onto it. The check
+    /// in between leaves alone a file that someone else put there meanwhile.
+    /// It cannot close that gap, and on these volumes a file's number is its
+    /// place in the folder, so another empty file in that place looks the
+    /// same. If the app stops between the two steps, the empty file stays.
+    private static func claim(
+        _ url: URL, for staged: URL, claimed: () -> Void, move: (String, String) -> Int32
+    ) throws {
+        let descriptor = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        var placeholder = stat()
+        let unknown = fstat(descriptor, &placeholder) == 0 ? 0 : errno
+        // These volumes can refuse to replace a file that is still open.
+        close(descriptor)
+        func stillEmpty(sameFile: Bool = true) -> Bool {
+            var now = stat()
+            guard lstat(url.path, &now) == 0, now.st_mode & S_IFMT == S_IFREG, now.st_size == 0 else {
+                return false
+            }
+            return !sameFile || (now.st_dev == placeholder.st_dev && now.st_ino == placeholder.st_ino)
+        }
+        guard unknown == 0 else {
+            if stillEmpty(sameFile: false) { unlink(url.path) }
+            throw POSIXError(POSIXErrorCode(rawValue: unknown) ?? .EIO)
+        }
+        claimed()
+        guard stillEmpty() else { throw POSIXError(.EEXIST) }
+        let reason = move(staged.path, url.path)
+        guard reason == 0 else {
+            if stillEmpty() { unlink(url.path) }
+            throw POSIXError(POSIXErrorCode(rawValue: reason) ?? .EIO)
+        }
     }
 
     /// An export can be the first save of a new meeting, so it is stored like a save.

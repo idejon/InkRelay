@@ -124,4 +124,208 @@ final class SaveFailureTests: XCTestCase {
             XCTAssertEqual(names(folders.notes), ["Meeting.note"])
         }
     }
+
+    /// What an ExFAT or FAT volume answers to a rename that must not replace
+    /// a file: it cannot do that. The name is then reserved with an empty
+    /// file, and the finished notebook is moved onto it.
+    private static func unsupported(_: String, _: String) -> Int32 { ENOTSUP }
+    private var unsupported: (String, String) -> Int32 { Self.unsupported }
+
+    private func code(_ error: Error) -> POSIXErrorCode? { (error as? POSIXError)?.code }
+
+    func testANewFileTakesAFreeNameWithoutAnExclusiveRename() throws {
+        try withFolders { folders, base in
+            let copy = folders.notes.appendingPathComponent("Copy.note")
+            var reserved: Int?
+            try Storage.writeNew(
+                base, to: copy, rename: unsupported,
+                claimed: { reserved = (try? Data(contentsOf: copy))?.count })
+            XCTAssertEqual(reserved, 0, "The name is held by an empty file until the notebook arrives.")
+            XCTAssertEqual(try Data(contentsOf: copy), base.bytes)
+            XCTAssertEqual(names(folders.notes), ["Copy.note", "Meeting.note"])
+        }
+    }
+
+    func testANameInUseIsRefusedWithoutAnExclusiveRename() throws {
+        try withFolders { folders, base in
+            let manager = FileManager.default
+            let edited = try base.addingPage()
+            let link = folders.notes.appendingPathComponent("Link.note")
+            let missing = folders.notes.appendingPathComponent("Missing.note")
+            try manager.createSymbolicLink(at: link, withDestinationURL: missing)
+            let folder = folders.notes.appendingPathComponent("Folder.note")
+            try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+            var claimed = false
+            for taken in [folders.file, link, folder] {
+                XCTAssertThrowsError(
+                    try Storage.writeNew(edited, to: taken, rename: unsupported, claimed: { claimed = true })
+                ) { XCTAssertEqual(code($0), .EEXIST, "\($0)") }
+            }
+            XCTAssertFalse(claimed)
+            XCTAssertEqual(try Data(contentsOf: folders.file), base.bytes)
+            XCTAssertFalse(manager.fileExists(atPath: missing.path), "A link must not be followed.")
+            XCTAssertEqual(names(folder), [])
+            XCTAssertEqual(names(folders.notes), ["Folder.note", "Link.note", "Meeting.note"])
+        }
+    }
+
+    func testAFileThatArrivesUnderTheReservedNameIsLeftAlone() throws {
+        try withFolders { folders, base in
+            let copy = folders.notes.appendingPathComponent("Copy.note")
+            let theirs = Data("another notebook".utf8)
+
+            // A sync client finishes a download and moves it into place.
+            XCTAssertThrowsError(
+                try Storage.writeNew(
+                    base, to: copy, rename: unsupported,
+                    claimed: {
+                        let arriving = folders.root.appendingPathComponent("Arriving")
+                        XCTAssertNotNil(try? theirs.write(to: arriving))
+                        XCTAssertEqual(rename(arriving.path, copy.path), 0)
+                    })
+            ) { XCTAssertEqual(code($0), .EEXIST, "\($0)") }
+            XCTAssertEqual(try Data(contentsOf: copy), theirs)
+            XCTAssertEqual(names(folders.notes), ["Copy.note", "Meeting.note"])
+
+            // Another writer fills the reserved file itself.
+            let other = folders.notes.appendingPathComponent("Other.note")
+            XCTAssertThrowsError(
+                try Storage.writeNew(
+                    base, to: other, rename: unsupported,
+                    claimed: {
+                        let handle = FileHandle(forWritingAtPath: other.path)
+                        XCTAssertNotNil(handle)
+                        handle?.write(theirs)
+                        try? handle?.close()
+                    })
+            ) { XCTAssertEqual(code($0), .EEXIST, "\($0)") }
+            XCTAssertEqual(try Data(contentsOf: other), theirs)
+            XCTAssertEqual(names(folders.notes), ["Copy.note", "Meeting.note", "Other.note"])
+        }
+    }
+
+    /// The check must tell its own empty file from another one.
+    func testAnotherEmptyFileUnderTheReservedNameIsLeftAlone() throws {
+        try withFolders { folders, base in
+            let copy = folders.notes.appendingPathComponent("Copy.note")
+            XCTAssertThrowsError(
+                try Storage.writeNew(
+                    base, to: copy, rename: unsupported,
+                    claimed: {
+                        let arriving = folders.root.appendingPathComponent("Arriving")
+                        XCTAssertNotNil(try? Data().write(to: arriving))
+                        XCTAssertEqual(rename(arriving.path, copy.path), 0)
+                    })
+            ) { XCTAssertEqual(code($0), .EEXIST, "\($0)") }
+            XCTAssertEqual(try Data(contentsOf: copy), Data())
+            XCTAssertEqual(names(folders.notes), ["Copy.note", "Meeting.note"])
+        }
+    }
+
+    func testAReservedNameThatBecomesALinkAFolderOrNothingIsRefused() throws {
+        try withFolders { folders, base in
+            let manager = FileManager.default
+            let missing = folders.notes.appendingPathComponent("Missing.note")
+            let link = folders.notes.appendingPathComponent("Link.note")
+            XCTAssertThrowsError(
+                try Storage.writeNew(
+                    base, to: link, rename: unsupported,
+                    claimed: {
+                        XCTAssertEqual(unlink(link.path), 0)
+                        XCTAssertEqual(symlink(missing.path, link.path), 0)
+                    })
+            ) { XCTAssertEqual(code($0), .EEXIST, "\($0)") }
+            XCTAssertFalse(manager.fileExists(atPath: missing.path), "A link must not be followed.")
+            XCTAssertEqual(try manager.destinationOfSymbolicLink(atPath: link.path), missing.path)
+
+            let folder = folders.notes.appendingPathComponent("Folder.note")
+            XCTAssertThrowsError(
+                try Storage.writeNew(
+                    base, to: folder, rename: unsupported,
+                    claimed: {
+                        XCTAssertEqual(unlink(folder.path), 0)
+                        XCTAssertEqual(mkdir(folder.path, 0o755), 0)
+                    })
+            ) { XCTAssertEqual(code($0), .EEXIST, "\($0)") }
+            XCTAssertEqual(names(folder), [])
+
+            let gone = folders.notes.appendingPathComponent("Gone.note")
+            XCTAssertThrowsError(
+                try Storage.writeNew(
+                    base, to: gone, rename: unsupported,
+                    claimed: { XCTAssertEqual(unlink(gone.path), 0) })
+            ) { XCTAssertNotNil(code($0), "\($0)") }
+            XCTAssertEqual(names(folders.notes), ["Folder.note", "Link.note", "Meeting.note"])
+        }
+    }
+
+    func testANameThatCannotBeReservedLeavesNothing() throws {
+        try withFolders { folders, base in
+            let long = folders.notes.appendingPathComponent(String(repeating: "n", count: 300) + ".note")
+            var claimed = false
+            XCTAssertThrowsError(
+                try Storage.writeNew(base, to: long, rename: unsupported, claimed: { claimed = true })
+            ) { XCTAssertEqual(code($0), .ENAMETOOLONG, "\($0)") }
+            XCTAssertFalse(claimed)
+            XCTAssertEqual(names(folders.notes), ["Meeting.note"])
+        }
+    }
+
+    func testAFailedMoveLeavesAFileThatArrivedMeanwhile() throws {
+        try withFolders { folders, base in
+            let copy = folders.notes.appendingPathComponent("Copy.note")
+            let theirs = Data("another notebook".utf8)
+            XCTAssertThrowsError(
+                try Storage.writeNew(
+                    base, to: copy, rename: unsupported,
+                    move: { _, _ in
+                        let arriving = folders.root.appendingPathComponent("Arriving")
+                        XCTAssertNotNil(try? theirs.write(to: arriving))
+                        XCTAssertEqual(rename(arriving.path, copy.path), 0)
+                        return EIO
+                    })
+            ) { XCTAssertEqual(code($0), .EIO, "\($0)") }
+            XCTAssertEqual(try Data(contentsOf: copy), theirs)
+            XCTAssertEqual(names(folders.notes), ["Copy.note", "Meeting.note"])
+
+            // With nothing in the way, the same failure removes the empty file.
+            let other = folders.notes.appendingPathComponent("Other.note")
+            XCTAssertThrowsError(
+                try Storage.writeNew(base, to: other, rename: unsupported, move: { _, _ in EIO })
+            ) { XCTAssertEqual(code($0), .EIO, "\($0)") }
+            XCTAssertEqual(names(folders.notes), ["Copy.note", "Meeting.note"])
+        }
+    }
+
+    func testAFailedMoveOntoTheReservedNameRemovesTheEmptyFile() throws {
+        try withFolders { folders, base in
+            let copy = folders.notes.appendingPathComponent("Copy.note")
+            XCTAssertThrowsError(
+                try Storage.writeNew(
+                    base, to: copy, rename: unsupported,
+                    claimed: {
+                        // The finished file disappears before it can be moved.
+                        for name in self.names(folders.notes) where name.hasPrefix(".inkrelay-") {
+                            unlink(folders.notes.appendingPathComponent(name).path)
+                        }
+                    })
+            ) { XCTAssertEqual(code($0), .ENOENT, "\($0)") }
+            XCTAssertEqual(names(folders.notes), ["Meeting.note"])
+        }
+    }
+
+    func testAnyOtherRenameFailureIsReportedAndReservesNothing() throws {
+        try withFolders { folders, base in
+            let copy = folders.notes.appendingPathComponent("Copy.note")
+            var claimed = false
+            for reason in [EIO, EEXIST, EROFS] {
+                XCTAssertThrowsError(
+                    try Storage.writeNew(
+                        base, to: copy, rename: { _, _ in reason }, claimed: { claimed = true })
+                ) { XCTAssertEqual(code($0)?.rawValue, reason, "\($0)") }
+            }
+            XCTAssertFalse(claimed)
+            XCTAssertEqual(names(folders.notes), ["Meeting.note"])
+        }
+    }
 }

@@ -145,6 +145,14 @@ final class VolumeFailureTests: XCTestCase {
         ((try? manager.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
     }
 
+    /// ExFAT and FAT volumes keep a file's extended attributes in a companion
+    /// named after it, with a dot and an underscore in front. A companion
+    /// whose file is gone still counts as a leftover.
+    private func visible(_ folder: URL) -> [String] {
+        let all = names(folder)
+        return all.filter { !($0.hasPrefix("._") && all.contains(String($0.dropFirst(2)))) }
+    }
+
     private func code(_ error: Error) -> POSIXErrorCode? {
         if let error = error as? POSIXError { return error.code }
         let underlying = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError
@@ -362,11 +370,19 @@ final class VolumeFailureTests: XCTestCase {
     }
 
     /// A new notebook takes its name through a rename that refuses a name
-    /// already in use. ExFAT and FAT volumes cannot do that, so an exported
-    /// copy, the first save of a new meeting and a backup cannot be written
-    /// there. Until they can, the attempt must fail whole.
-    func testANewNotebookOnAnExFATVolumeIsRefusedAndLeavesNothing() throws {
-        try withVolume(megabytes: 40, format: "ExFAT") { volume, local, base in
+    /// already in use. ExFAT and FAT volumes cannot do that. There the name
+    /// is reserved with an empty file and the finished notebook is moved
+    /// onto it.
+    func testANewNotebookOnAnExFATVolumeTakesAFreeNameAndRefusesOneInUse() throws {
+        try newNotebook(onVolumeFormatted: "ExFAT")
+    }
+
+    func testANewNotebookOnAFAT32VolumeTakesAFreeNameAndRefusesOneInUse() throws {
+        try newNotebook(onVolumeFormatted: "MS-DOS FAT32")
+    }
+
+    private func newNotebook(onVolumeFormatted format: String) throws {
+        try withVolume(megabytes: 40, format: format) { volume, local, base in
             let notes = try folder("Notes", in: volume.mount)
 
             // The volume refuses the rename itself, whatever the names.
@@ -377,20 +393,28 @@ final class VolumeFailureTests: XCTestCase {
             XCTAssertEqual(errno, ENOTSUP)
             try manager.removeItem(at: probe)
 
-            XCTAssertThrowsError(try Storage.export(base, to: notes.appendingPathComponent("Copy.note"))) {
-                XCTAssertEqual(code($0), .ENOTSUP, "\($0)")
-            }
-            XCTAssertEqual(names(notes), [])
+            let copy = notes.appendingPathComponent("Copy.note")
+            try Storage.export(base, to: copy)
+            let exported = try Storage.read(copy)
+            XCTAssertNotEqual(exported.fileID, base.fileID)
+            XCTAssertEqual(exported.pageCount, base.pageCount)
+            XCTAssertEqual(visible(notes), ["Copy.note"])
 
-            // With its backups on that volume, a save stops before the notebook is touched.
+            // A name in use is refused, and the file under it stays as it was.
+            XCTAssertThrowsError(try Storage.export(base.addingPage(), to: copy)) {
+                XCTAssertEqual(code($0), .EEXIST, "\($0)")
+            }
+            XCTAssertEqual(try Data(contentsOf: copy), exported.bytes)
+            XCTAssertEqual(visible(notes), ["Copy.note"])
+
+            // With its backups on that volume, a save keeps its copy there.
             let file = try store(base, in: local.appendingPathComponent("Notes"))
             let backups = try folder("Backups", in: volume.mount)
-            XCTAssertThrowsError(
-                try Storage.save(base.addingPage(), base: base, to: file, backupFolder: backups)
-            ) { XCTAssertEqual(code($0), .ENOTSUP, "\($0)") }
-            XCTAssertEqual(try Storage.read(file).bytes, base.bytes)
-            XCTAssertEqual(names(file.deletingLastPathComponent()), ["Meeting.note"])
-            XCTAssertEqual(names(backups), [])
+            let edited = try base.addingPage()
+            let backup = try Storage.save(edited, base: base, to: file, backupFolder: backups)
+            XCTAssertEqual(try Data(contentsOf: backup), base.bytes)
+            XCTAssertEqual(try Storage.read(file).bytes, edited.bytes)
+            XCTAssertEqual(visible(backups), [backup.lastPathComponent])
         }
     }
 
@@ -546,12 +570,21 @@ final class VolumeFailureTests: XCTestCase {
     }
 
     @MainActor
-    func testANewMeetingRefusedByAnExFATVolumeIsKeptAndSavedElsewhere() async throws {
-        try withVolume(megabytes: 40, format: "ExFAT") { volume, local, _ in
+    func testANewMeetingIsSavedAndAutosavedOnAnExFATVolume() async throws {
+        try newMeeting(onVolumeFormatted: "ExFAT")
+    }
+
+    @MainActor
+    func testANewMeetingIsSavedAndAutosavedOnAFAT32Volume() async throws {
+        try newMeeting(onVolumeFormatted: "MS-DOS FAT32")
+    }
+
+    @MainActor
+    private func newMeeting(onVolumeFormatted format: String) throws {
+        try withVolume(megabytes: 40, format: format) { volume, local, _ in
             let notes = try folder("Notes", in: volume.mount)
-            let w = try workspace(
-                backups: local.appendingPathComponent("Backups"),
-                support: local.appendingPathComponent("Support"))
+            let backups = local.appendingPathComponent("Backups")
+            let w = try workspace(backups: backups, support: local.appendingPathComponent("Support"))
             defer { w.autosave.cancel() }
             w.newMeeting()
             let session = try XCTUnwrap(w.writing)
@@ -559,21 +592,24 @@ final class VolumeFailureTests: XCTestCase {
             XCTAssertTrue(w.finishWriting())
 
             // The first save of a meeting names a new file.
-            let refused = notes.appendingPathComponent("Meeting.note")
-            XCTAssertThrowsError(try w.writeExport(to: refused, addToRecents: false)) {
-                XCTAssertEqual(code($0), .ENOTSUP, "\($0)")
-                print("VOLUME ExFAT, first save:", $0.localizedDescription)
-            }
-            XCTAssertEqual(names(notes), [])
-            XCTAssertTrue(w.meeting)
-            XCTAssertNil(w.source)
-            XCTAssertFalse(w.safeToClose)
-
-            let saved = local.appendingPathComponent("Meeting.note")
+            let saved = notes.appendingPathComponent("Meeting.note")
             try w.writeExport(to: saved, addToRecents: false)
             XCTAssertEqual(w.source, saved)
+            XCTAssertFalse(w.meeting)
             XCTAssertTrue(w.safeToClose)
+            XCTAssertEqual(visible(notes), ["Meeting.note"])
             XCTAssertEqual(try Storage.read(saved).page(0).boxes.last?.text, "Keep this line")
+
+            // From then on autosave replaces that file and keeps a backup.
+            w.addPage()
+            XCTAssertFalse(w.safeToClose)
+            w.autosaveNow()
+            XCTAssertNil(w.autosaveError)
+            XCTAssertNil(w.message)
+            XCTAssertTrue(w.safeToClose)
+            XCTAssertEqual(try Storage.read(saved).pageCount, 2)
+            XCTAssertEqual(visible(notes), ["Meeting.note"])
+            XCTAssertEqual(names(backups).count, 1)
         }
     }
 }
