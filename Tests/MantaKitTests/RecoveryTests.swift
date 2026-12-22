@@ -124,7 +124,14 @@ final class RecoveryTests: XCTestCase {
             session.view.insertText("Board meeting", replacementRange: session.view.selectedRange())
             session.view.selectAll(nil)
             session.change { $0.bold = true }
-            try await Task.sleep(for: .milliseconds(180))
+            // The draft is written a moment after the first edit. Wait for the
+            // draft and not for a fixed time, which a slow runner can exceed.
+            let drafts = DraftStore(root: try XCTUnwrap(first.recovery).root)
+            var waits = 0
+            while try drafts.pending().isEmpty, waits < 200 {
+                try await Task.sleep(for: .milliseconds(25))
+                waits += 1
+            }
             let second = make()
             second.restoreAtLaunch { nil }
             XCTAssertTrue(second.showingArchive)
