@@ -354,6 +354,37 @@ final class RecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testFailedFirstCheckpointLeavesNoSessionFolder() async throws {
+        try await fixture { folder, _ in
+            let store = DraftStore(root: folder.appendingPathComponent("Recovery"))
+            let note = try Notebook.newMeeting()
+            // Too large for a draft, so the checkpoint fails once its folder exists.
+            let oversized = DraftText(
+                string: String(repeating: "a", count: (16 << 20) + 1), styles: nil, boxID: nil, anchor: nil)
+            let root = store.root
+            func sessions() throws -> [String] {
+                try FileManager.default.contentsOfDirectory(atPath: root.path)
+            }
+            for _ in 0..<3 {
+                XCTAssertThrowsError(
+                    try store.checkpoint(note, revision: 1, title: "Meeting", page: 0, text: oversized))
+            }
+            XCTAssertEqual(try sessions(), [])
+
+            // A session that holds a draft keeps it when a later checkpoint fails.
+            try store.checkpoint(note, revision: 1, title: "Meeting", page: 0, text: nil)
+            XCTAssertThrowsError(
+                try store.checkpoint(note, revision: 1, title: "Meeting", page: 0, text: oversized))
+            let session = try XCTUnwrap(try sessions().first)
+            XCTAssertEqual(try sessions().count, 1)
+            XCTAssertEqual(
+                try FileManager.default.contentsOfDirectory(
+                    atPath: root.appendingPathComponent(session).path
+                ).count, 2)
+        }
+    }
+
+    @MainActor
     func testRecoveryKeepsDraftTooLongToSave() async throws {
         try await fixture { folder, make in
             let editor = make()
