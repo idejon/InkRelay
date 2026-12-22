@@ -79,6 +79,27 @@ Both versions added 493,135 bytes and retained two backups totaling 85,165,603 b
 
 On December 21, 2026, three runs of the same benchmark on the same Mac compared 0.6.3 (5492d07) with 0.6.4, which waits for the drive before a save takes the notebook’s name. The median autosave rose from 60.1 ms to 96.3 ms. Inserting a character (0.146 ms) and the recovery checkpoint (6.6 ms) did not change. The cost depends on the drive, and no other drive was measured.
 
+### Autosave time by notebook size
+
+On December 21, 2026, three runs of the [save latency benchmark](../CONTRIBUTING.md#large-notebook-benchmark) measured 0.6.4 (19eaacb) on the same Mac. Each run autosaved each synthetic notebook 40 times. The table reports the median of the three runs in milliseconds. An autosave runs on the main thread, so typing waits for all of it.
+
+| Pages | Size as saved | Autosave, median | Autosave, 95th percentile | File work | Wait for the drive | Two digests | Recovery baseline |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 1.3 MB | 20.7 | 22.4 | 4.6 | 3.6 | 0.7 | 0.4 |
+| 10 | 4.7 MB | 26.5 | 28.0 | 8.0 | 5.5 | 2.6 | 0.7 |
+| 40 | 17.4 MB | 50.6 | 57.5 | 23.6 | 15.5 | 11.0 | 2.5 |
+| 100 | 42.8 MB | 101.6 | 111.6 | 52.9 | 33.6 | 27.1 | 6.4 |
+| 300 | 127.4 MB | 295.9 | 312.5 | 153.3 | 96.2 | 75.7 | 18.5 |
+
+- Only the two autosave columns time the app's own save. The other columns were timed one step at a time on a second notebook of the same size, so they come from different saves.
+- An autosave grows by about 2 ms for each megabyte. The slowest single autosave in these runs took 329 ms.
+- File work is the wait for the drive plus the copies and comparisons of the notebook. The wait, timed alone, is about a fifth of the autosave time for the two smallest notebooks and about a third for the others.
+- From the third autosave of a session, the rolling backup is checked with two SHA-256 passes over the notebook. That column is twice one measured pass over a notebook in memory.
+- The benchmark saves straight after typing, so each autosave also writes the recovery baseline. The earlier benchmark checkpoints first, so its 96.3 ms does not include that copy.
+- Up to 42.8 MB, the file work, the digests and the recovery baseline leave about 15 ms of the autosave unexplained, whatever the size. Applying a text edit, timed alone, takes 9 ms. At 127.4 MB they leave 48 ms, and the benchmark does not show where the extra 33 ms goes.
+
+A notebook of a few megabytes holds typing for about 25 ms at each autosave, and for 37 ms at most in these runs. A 43 MB notebook holds it for about 100 ms and a 127 MB notebook for about 300 ms. Saving stays on the main thread. By these figures, moving only the wait for the drive to another thread would leave about two thirds of the pause for a large notebook and four fifths for a small one. Only this Mac's internal drive was measured, and nothing was measured in the app's window.
+
 Separate local tests used a read-only directory and process file-size limits to interrupt backup and replacement writes. All three left the original byte-identical. After the fix, failed writes left no partial files. A full volume and sudden power loss remain untested.
 
 ## Interrupted saves and templates
