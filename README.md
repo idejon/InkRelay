@@ -83,11 +83,23 @@ Check the page number in the confirmation dialog before deleting. InkRelay keeps
 
 ### Move typed text
 
-Click in a typed block, then choose **Move Text** beside the undo and redo arrows. The same action appears if a save or page change would place the text over handwriting.
+Click in a typed block, then choose **Move Text** beside the undo and redo arrows. The same action appears if a save or page change would place a new block over handwriting, or any block over another block.
 
 - Drag the highlighted block, or click a blank spot to place its top-left corner.
 - Pull the right handle to resize. To move and resize together, drag across a new area starting outside the block. Text wraps to the new width.
 - An occupied destination leaves the draft in place. Try another spot or press **Esc** to cancel the move and keep typing.
+
+### Handwriting on typed text
+
+Pen marks made on the Manta inside a text block stay where they were drawn when you edit the block on the Mac. Ticks beside list items, underlines and lines struck through words are kept. Only the text is drawn again, around and over them. While the block is open for typing, the marks stay visible under the text.
+
+- The marks do not follow the text. The Mac and the Manta lay text out differently, so a tick can end up beside another line after an edit. When you delete or move a block, its marks stay on the page.
+- A block that stays in place can grow over handwriting, which is kept under the text. A new block needs blank paper. So does a moved block, except where it overlaps the place it is leaving.
+- The part of a mark that was hidden behind a letter is not in the page image, so it cannot be kept. If the text moves, the mark can show small gaps there. The stroke itself is still stored in the notebook.
+- Where a mark touches letters that the Manta drew, a sliver of those letters beside the mark can stay on the page. The same can happen to a letter within a few pixels of a very small mark, such as a dot.
+- In a notebook last saved by InkRelay 0.6.6 or earlier, text typed on the Mac is stored in the same pixel values as pen ink. InkRelay then goes by the bounds of each pen stroke. A mark that touches no letter is kept exactly. Where a mark touches letters, the touching letters stay with it until the Manta draws the text again.
+
+InkRelay 0.6.6 and earlier removed handwriting inside a block when the block was edited. 0.7.0 keeps it. This was checked on synthetic pages and on one notebook that came back from a Manta with six black pen marks inside a block. How the Manta shows a page after such an edit, and marks made with other pens, are [not yet confirmed](docs/release-checklist.md#handwriting-on-a-text-block).
 
 The arrows undo and redo live typing, formatting, moves and applied page edits. **⌘Z** and **⇧⌘Z** do the same while the notebook window is in front. A search field, a sheet, a save panel, another window or a character still being composed keeps its own undo. The **Edit** menu’s Undo and Redo items are unchanged. They follow the text you are typing in, so they can be dimmed while the keys still work. A full drag counts as one action. Undoing an earlier page edit returns you to that page. For handwriting, use **Ink** and review the limitations below.
 
@@ -156,8 +168,8 @@ Use one writer at a time. InkRelay cannot see pending remote edits, merge confli
 
 | Tool | Behavior | Limits |
 | --- | --- | --- |
-| Plain text | Edit an existing main-layer text box and keep other path records intact | A plain single-line edit reuses the original bounds. The rectangle is repainted. Ink underneath can be lost. |
-| Meetings | Type paragraphs, lists and individual sentences in separate blocks | Experimental. Blocks must fit the page and avoid other main-layer content. Paste inserts plain text. |
+| Plain text | Edit an existing main-layer text box and keep other path records intact | A plain single-line edit reuses the original bounds. The text in the rectangle is drawn again. [Handwriting in it is kept](#handwriting-on-typed-text). |
+| Meetings | Type paragraphs, lists and individual sentences in separate blocks | Experimental. Blocks must fit the page and stay clear of other blocks. A new or moved block needs blank paper. Paste inserts plain text. |
 | Ink | Drag a rectangle, then erase or click a destination to move or duplicate | Main-layer pixels only. Saving ink edits flattens stroke history on edited pages after confirmation. Pages with native text boxes are protected. |
 | Recognize | Select handwriting, review Apple Vision's transcription, then copy or place it on blank paper | Experimental. Recognition depends on local Vision support and handwriting quality. Place the transcript on a page before saving. |
 | Review | Browse thumbnails, zoom, undo and redo text and page changes | Standard portrait pages with built-in RLE backgrounds. No PDF, custom PNG template, or real-time recognition support. |

@@ -23,15 +23,9 @@ public struct MeetingText: Sendable {
         self.typography = typography
     }
 
+    /// Handwriting already in the rectangle stays. See Handwriting.swift.
     func paint(_ pixels: inout [UInt8]) {
-        for y in 0..<region.height {
-            let start = region.row(y).lowerBound
-            for x in 0..<region.width {
-                let tone = tones[y * region.width + x]
-                pixels[start + x] =
-                    tone >= 248 ? Canvas.clear : tone < 8 ? Canvas.ink : min(239, tone / 16 * 16 + 15)
-            }
-        }
+        tones.withUnsafeBufferPointer { region.draw(text: $0, on: &pixels) }
     }
 }
 
@@ -39,7 +33,7 @@ public struct MeetingText: Sendable {
 /// native reference graph depends on it. A device rewrite can discard it.
 struct TypographyIndex {
     private static let magic = Data("IRTYPE01".utf8)
-    private static let limit = 1024 * 1024
+    static let limit = 1024 * 1024
     var values = [Int: Data]()
 
     init(_ bytes: Data, before offset: Int) {

@@ -116,6 +116,17 @@ INKRELAY_SENT="/path/to/before.note" INKRELAY_RETURNED="/path/to/after.note" \
 
 This read-only comparison checks notebook and page IDs, templates, text and earlier pages. The last page must have changed non-text path records and both added and erased pixels outside the text. The file alone cannot identify the eraser tool or confirm which stroke disappeared. Record that observation separately.
 
+### Check handwriting on a text block
+
+Use a notebook that came back from the Manta with pen marks on a typed block.
+
+```sh
+INKRELAY_MARKED="/path/to/returned.note" INKRELAY_MARKED_OUT="/path/to/new-folder" \
+  swift test -c release --filter testLocalMarkedNotebook
+```
+
+The test opens a temporary copy with the editor's own code and types a line at the end of the block on every page that has one block, twice. On each page it checks that the stroke records are unchanged, that no pen pixel in the block is lost or lighter, that none of the tablet's text is left in the block and that nothing changed outside it. Pen pixels are only checked where the old text was not drawn in pen codes. With `INKRELAY_MARKED_OUT` it writes a picture of each page before, while the block is open and after, and the edited notebook. The file you name is not changed. On the Manta, check that the marks are where they were drawn and that one of them can still be erased as a whole.
+
 For a format change, include the expected visible result, which metadata changed, a regression test and any device checks performed. Verify both the page image and the text in edit mode. Check an untouched page and stroke erasing. Verify that both manual and automatic saves preserve the file ID, detect conflicts and leave a readable backup. Use a disposable duplicate for all device tests.
 
 Do not commit personal notebooks, OCR transcripts, local paths or screenshots of private data. Describe file issues with synthetic inputs and the format version. Contributions are licensed under Apache 2.0.
