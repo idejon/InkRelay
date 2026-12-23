@@ -34,11 +34,24 @@ On December 21, 2026, a three-page notebook passed two returns on a Manta (N5, f
 
 This confirms whole-stroke erasing on the Manta after a Mac text edit. It did not cover the tablet template library, headings, links, inserted or deleted pages, moving or resizing text, or whether Partner kept one logical notebook.
 
+### Handwriting on a text block
+
+On December 22, 2026, a three-page notebook typed with InkRelay 0.6.6 came back from the Manta (system version Chauvet 3.31.45, Partner 2.6.2 (288), macOS 27.3). On page two the tester had changed one list item, underlined a heading and ticked five lines with the black pen.
+
+- The Manta redrew the block on page two in its own typeface, made its rectangle shorter, removed the Mac style data and added six stroke records. Most of the ink lay inside the block's rectangle. 261 ink pixels lay to the left of it.
+- **Found in 0.6.6.** Typing in that block on the Mac removed the underline and the ticks from the page image inside the rectangle. The six stroke records stayed byte for byte and the 261 pixels outside were unchanged. So the notebook still listed strokes that the page no longer showed.
+- **Fixed in 0.7.0.** [How it works](format-and-safety.md#handwriting-inside-a-text-block). On a copy of the returned file, the editor and edit code of 0.7.0 typed a line into the block on each page, twice, in a test process. Nothing was typed in the app's window. On page two all 3,079 pen pixels of the six strokes inside the block were still pen pixels, and none was lighter than before. None of the tablet's text was left, the stroke records matched byte for byte and no pixel outside the block changed.
+- The same run on five other files from earlier device checks, one of them a handwritten page with 261 strokes around a text block, lost no ink, left no old text and changed nothing outside the blocks. None of those pages had ink inside a block.
+- From 0.7.0 InkRelay draws text in pixel values of its own, so every page it writes differs from 0.6.6 in those values.
+
+Not confirmed on the Manta yet: how it shows a page edited this way, whether typed text looks as it did before, whether one of the kept strokes can be erased as a whole, and what happens to marks that cross letters or were made with the grey pen or the marker.
+
 ## Verify on a physical Manta
 
 Repeat the following on the release candidate. Wait for sync to finish after each handoff.
 
 - [ ] Create a meeting on the Mac with a heading, a wrapped paragraph, nested bullets, a numbered list and accented text. On the tablet, check the displayed text, edit the middle of a list, add ink and sync back. Reopen and edit again on the Mac. Check line breaks, word order and text placement in both viewing and editing modes.
+- [ ] Open a notebook whose block was edited on the Mac after it was marked on the tablet. Check that the typed text is as dark as before and that the marks are where they were drawn. Erase one mark with the stroke eraser. Draw a line through a word with the pen, the grey pen and the marker, and tick a line that was typed on the Mac. Sync back, edit the blocks on the Mac again and compare the marks.
 - [ ] Start on the tablet with handwriting and a text block. Move, resize and edit the text on the Mac. Verify untouched strokes remain individually erasable on the Manta. Check for hidden or duplicate text after reopening.
 - [ ] Change one of two pages sharing a ruled background. Insert a calendar page and delete a middle page. Confirm order, thumbnails, headings, links and backgrounds on both devices. Check that the other ruled page and the tablet template library stayed unchanged.
 - [ ] Test automatic saves and manual saves. Confirm one logical notebook remains in Partner. Verify an exported copy can be edited separately. Keep unverified write operations experimental or disabled if any round trip loses content.

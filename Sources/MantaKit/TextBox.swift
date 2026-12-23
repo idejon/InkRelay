@@ -99,8 +99,9 @@ public struct TextBox: Identifiable, Sendable {
         return header
     }
 
-    /// Render only the reserved rectangle. Avoid falling back to a smaller
-    /// font since the tablet can independently lay out the original string.
+    /// Render only the reserved rectangle, over any handwriting left in it.
+    /// Avoid falling back to a smaller font since the tablet can
+    /// independently lay out the original string.
     func draw(on pixels: inout [UInt8]) throws {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             text.utf8.count <= 2048, text.rangeOfCharacter(from: .controlCharacters) == nil
@@ -131,16 +132,10 @@ public struct TextBox: Identifiable, Sendable {
         ctx.textPosition = CGPoint(x: inset, y: baseline)
         CTLineDraw(line, ctx)
         guard let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { throw NoteError.verification }
-        for y in 0..<h {
-            let start = region.row(y).lowerBound
-            for x in 0..<w {
-                let tone = data[y * w + x]
-                pixels[start + x] =
-                    tone >= 248 ? Canvas.clear : tone < 8 ? Canvas.ink : min(239, tone / 16 * 16 + 15)
-            }
-        }
-        guard !region.isClear(in: pixels) else {
+        let tones = UnsafeBufferPointer(start: data, count: w * h)
+        guard tones.contains(where: { $0 < 248 }) else {
             throw NoteError.invalid("The line produced no visible ink.")
         }
+        region.draw(text: tones, on: &pixels)
     }
 }

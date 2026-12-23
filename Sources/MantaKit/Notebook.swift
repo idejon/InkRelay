@@ -98,18 +98,27 @@ public struct Page: Sendable {
 
     /// A move may overlap its own source. Preview and commit use the same
     /// reserved rectangles and main-layer pixels, excluding just that source.
+    /// A block that stays where it is may grow over handwriting, which is
+    /// kept under the text. Otherwise marks left behind when a block shrank
+    /// would stop it from growing again. A new or moved block needs blank paper.
     public func validatePlacement(_ target: Region, replacing id: Int?) throws {
-        var pixels = main
+        var old: TextBox?
         if let id {
-            guard let old = boxes.first(where: { $0.id == id }),
+            old = boxes.first(where: { $0.id == id })
+            guard let old,
                 !boxes.contains(where: { $0.id != id && $0.region.rect.intersects(old.region.rect) }),
-                !old.region.isClear(in: pixels)
+                !old.region.isClear(in: main)
             else { throw NoteError.invalid("This text box cannot be safely replaced.") }
-            old.region.clear(&pixels)
         }
-        guard target.isClear(in: pixels),
-            !boxes.contains(where: { $0.id != id && $0.region.rect.intersects(target.rect) })
-        else { throw NoteError.textOverlap }
+        guard !boxes.contains(where: { $0.id != id && $0.region.rect.intersects(target.rect) }) else {
+            throw NoteError.textOverlap
+        }
+        if let old, old.region.x == target.x, old.region.y == target.y, old.region.width == target.width {
+            return
+        }
+        var pixels = main
+        old?.region.clear(&pixels)
+        guard target.isClear(in: pixels) else { throw NoteError.textOverlap }
     }
 
     func edited(_ edit: Edit) throws -> (
@@ -147,9 +156,12 @@ public struct Page: Sendable {
             guard let replacement = TextBox(record: record, index: id), replacement.text == text else {
                 throw NoteError.verification
             }
+            let kept = handwriting(in: box)
+            box.region.put(kept, into: &ink)
             try replacement.draw(on: &ink)
             table.records[id] = record
             styles.values[id] = nil
+            styles.keep(kept, for: id, in: box.region, of: ink)
         case .insert(let region, let text):
             guard region.isClear(in: ink), !boxes.contains(where: { $0.region.rect.intersects(region.rect) })
             else {
@@ -167,7 +179,12 @@ public struct Page: Sendable {
             let id = oldID ?? table.records.count
             let region = block.region
             try validatePlacement(region, replacing: oldID)
-            boxes.first { $0.id == oldID }?.region.clear(&ink)
+            // Only the old text goes. Handwriting inside the old rectangle
+            // stays where it was drawn, and the new text is drawn over it.
+            if let old = boxes.first(where: { $0.id == oldID }) {
+                old.region.put(handwriting(in: old), into: &ink)
+            }
+            let kept = region.cut(from: ink)
             let record = try TextBox.make(
                 block.string, region: region, sequence: id + 1, paragraphSize: block.fontSize)
             guard let check = TextBox(record: record, index: id), check.text == block.string,
@@ -176,6 +193,7 @@ public struct Page: Sendable {
             if oldID != nil { table.records[id] = record } else { table.records.append(record) }
             block.paint(&ink)
             styles.values[id] = block.typography
+            styles.keep(kept, for: id, in: region, of: ink)
             updated["DISABLE"] = (boxes.filter { $0.id != oldID }.map(\.region) + [region]).map {
                 $0.tag + "|"
             }.joined()
@@ -187,9 +205,10 @@ public struct Page: Sendable {
                 throw NoteError.unsupported(
                     "Only InkRelay text blocks can be removed. Enter replacement text or cancel this edit.")
             }
-            old.region.clear(&ink)
+            old.region.put(handwriting(in: old), into: &ink)
             // Retire the rectangle without shifting indices in the path table.
             styles.values[id] = nil
+            styles.keep(nil, for: id, in: old.region, of: ink)
             let active = boxes.filter { $0.id != id }
             updated["DISABLE"] = active.isEmpty ? "none" : active.map { $0.region.tag + "|" }.joined()
             updated["PAGETEXTBOX"] = active.isEmpty ? "0" : "1"
@@ -294,9 +313,10 @@ public struct Notebook: Sendable {
                     bytes, bytes.fields(at: p.metadata.address(name)),
                     blank: name == "BGLAYER" && p.metadata["PAGESTYLE"].hasPrefix("style_white"))
             // The live editor replaces only its own raster. Recompose over
-            // the original paper so rules and other visible layers still show.
+            // the original paper so rules, other visible layers and any
+            // handwriting inside the block still show.
             if name == "MAINLAYER", let id, let box = p.boxes.first(where: { $0.id == id }) {
-                box.region.clear(&plane)
+                box.region.put(p.handwriting(in: box), into: &plane)
             }
             for i in output.indices where plane[i] != Canvas.clear {
                 let value = Canvas.tones[Int(plane[i])]
